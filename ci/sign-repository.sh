@@ -20,13 +20,15 @@ done
 python3 /src/ci/merge.py /incoming "$repo"
 cd "$repo"
 umask 022
-apk --keys-dir /run/signing/public index --output APKINDEX.tar.gz.new ./*.apk
+apk --arch armv7 --keys-dir /run/signing/public index --output APKINDEX.tar.gz.new ./*.apk
 abuild-sign -k /run/signing/key.rsa -p /run/signing/public/gtelwifi-ci.rsa.pub APKINDEX.tar.gz.new
 # apk verify is intended for packages; use apk update to verify the index as a client.
 mv APKINDEX.tar.gz.new APKINDEX.tar.gz
-mkdir -p /tmp/client/etc/apk/keys
+tar -xOzf APKINDEX.tar.gz APKINDEX | grep -q '^P:'
+mkdir -p /tmp/client/etc/apk/keys /tmp/client/lib/apk/db
+touch /tmp/client/lib/apk/db/installed /tmp/client/etc/apk/world
 cp /run/signing/public/* /tmp/client/etc/apk/keys/
 printf '%s\n' "$repo" > /tmp/client/etc/apk/repositories
-apk --root /tmp/client --initdb --arch armv7 --no-network update
+apk --root /tmp/client --arch armv7 --no-network update
 sha256sum ./*.apk APKINDEX.tar.gz > SHA256SUMS
 chmod 644 ./*.apk APKINDEX.tar.gz SHA256SUMS
