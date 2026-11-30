@@ -1,0 +1,70 @@
+name: Promote verified Cliamp build
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Trusted main workflow run containing a successful Cliamp build
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: apk-repository-gh-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: apk-publication
+    permissions:
+      contents: write
+      actions: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate trusted build run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.run_id }}
+        run: python3 ci/validate-run.py
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk-cliamp-armv7-${{ steps.source.outputs.sha }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: incoming
+      - name: Verify exact run source and artifact bytes
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(cat incoming/source-commit.txt)" = "$SOURCE_SHA"
+          (cd incoming && sha256sum -c SHA256SUMS)
+      - name: Prepare signing tool image (before providing the key)
+        run: docker build -t gtelwifi-signing -f ci/signing.Dockerfile .
+      - name: Fetch existing Pages branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/pages.sh fetch
+      - name: Sign APKs and merged index with persistent RSA key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: bash ci/publish-sign.sh
+      - name: Push verified repository snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: bash ci/pages.sh push
+      - name: Package Pages snapshot
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: pages
+      - name: Deploy Pages snapshot
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
