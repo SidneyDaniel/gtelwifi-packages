@@ -28,7 +28,8 @@ for name in linux-samsung-gtelwifi device-samsung-gtelwifi; do
   rm -rf "$CI_STATE/pmaports/device/archived/$name"
   cp -a "recipes/$name" "$CI_STATE/pmaports/device/archived/$name"
 done
-mkdir -p "$CI_STATE/work"
+mkdir -p "$CI_STATE/work/cache_git"
+PYTHONPATH="$CI_STATE/pmbootstrap" python3 -c 'import pmb.config; print(pmb.config.work_version)' > "$CI_STATE/work/version"
 cat > "$CI_STATE/pmbootstrap.cfg" <<CFG
 [pmbootstrap]
 aports = $CI_STATE/pmaports
