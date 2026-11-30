@@ -26,7 +26,7 @@ abuild-sign -k /run/signing/key.rsa -p /run/signing/public/gtelwifi-ci.rsa.pub A
 mv APKINDEX.tar.gz.new APKINDEX.tar.gz
 tar -xOzf APKINDEX.tar.gz APKINDEX | grep -q '^P:'
 mkdir -p /tmp/client/etc/apk/keys /tmp/client/lib/apk/db
-touch /tmp/client/lib/apk/db/installed /tmp/client/etc/apk/world
+apk --root /tmp/client --arch armv7 --initdb --no-network --no-scripts add
 cp /run/signing/public/* /tmp/client/etc/apk/keys/
 printf '%s\n' "$repo" > /tmp/client/etc/apk/repositories
 apk --root /tmp/client --arch armv7 --no-network update
