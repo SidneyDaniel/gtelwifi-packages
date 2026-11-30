@@ -17,6 +17,8 @@ git -C "$CI_STATE/pmaports" init -b master
 git -C "$CI_STATE/pmaports" remote add origin https://gitlab.postmarketos.org/postmarketOS/pmaports.git
 git -C "$CI_STATE/pmaports" add .
 git -C "$CI_STATE/pmaports" -c user.name=gtelwifi-ci -c user.email=gtelwifi-ci@localhost commit -qm "Snapshot of $PMAPORTS_COMMIT"
+git -C "$CI_STATE/pmaports" update-ref refs/remotes/origin/main HEAD
+git -C "$CI_STATE/pmaports" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 for name in cliamp quickshell sxmo-dwm-gtelwifi-gaps; do
   mkdir -p "$CI_STATE/pmaports/temp/$name"
   cp -a "recipes/$name/." "$CI_STATE/pmaports/temp/$name/"
