@@ -18,6 +18,8 @@ python3 -m unittest discover -s ci -p 'test_*.py' -v
 shellcheck -x ci/*.sh
 ```
 
-A assinatura é verificada por apk dentro do contêiner de publicação. Veja docs/UPDATES.md para configuração, recuperação e chave pública.
+A assinatura de cada APK é verificada por apk no contêiner. A assinatura RSA do índice e todas as suas entradas são verificadas sem exigir uma base APK privilegiada; o índice e o APK também foram aceitos pelo apk 3.0.9 do tablet na publicação inicial. Veja docs/UPDATES.md para configuração, recuperação e chave pública.
 
 A base pmaports inclui commits locais do port ausentes no servidor upstream. `vendor/pmaports-0564a3f.tar.gz` é um git archive exato do commit documentado (sem metadados Git), verificado por SHA256. A preparação cria um repositório Git efêmero desse snapshot para o pmbootstrap. pmbootstrap também é conferido pelo commit da tag.
+
+O workflow promote.yml reaproveita apenas Cliamp de builds manuais confiáveis de main, verificando origem, ancestralidade do commit, job de build aprovado e hash dos artefatos. Mantém a mesma aprovação de publicação.

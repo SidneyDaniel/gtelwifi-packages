@@ -2,7 +2,7 @@
 
 Repositório: https://sidneydaniel.github.io/gtelwifi-packages/packages/edge
 
-O cliente acrescenta `/armv7/APKINDEX.tar.gz`. Não acrescente armv7 na linha de `/etc/apk/repositories`. O endereço só funciona após publicar o primeiro índice.
+O cliente acrescenta `/armv7/APKINDEX.tar.gz`. Não acrescente armv7 na linha de `/etc/apk/repositories`. O primeiro índice e Cliamp 2.3.0-r1 foram publicados e verificados no tablet em 30/11/2026.
 
 ## Confiança inicial
 
@@ -49,3 +49,9 @@ Quickshell usa APIs privadas do Qt: não atualizar sem validar a combinação de
 
 - https://github.com/alpinelinux/apk-tools/blob/master/doc/apk-repositories.5.scd
 - https://github.com/alpinelinux/abuild/blob/master/abuild-sign.in
+
+## Estado da instalação inicial — 30/11/2026
+
+A URL já está configurada no tablet, e a chave pública já foi instalada. `apk update`, `apk policy cliamp`, `apk verify` do APK publicado e `apk upgrade --simulate cliamp` passaram. Backup dos repositórios: `/etc/apk/repositories.before-gtelwifi-ci-20261130`. Não foi necessário reinstalar Cliamp, pois a versão instalada e a publicada são ambas 2.3.0-r1.
+
+Para promover um Cliamp já compilado sem repetir o build, execute o workflow **Promote verified Cliamp build**, informe o run_id do build manual de main e aprove o ambiente apk-publication. O workflow confere origem, branch, ancestralidade do commit, resultado do job e checksums antes de assinar. Para alterações novas, aumente pkgrel e use **Publish signed APK repository**.

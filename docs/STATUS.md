@@ -24,4 +24,4 @@ Registrar commit das receitas, versões, hashes dos pacotes, resultado do CI e t
 
 ## CI em 30/11
 
-Receitas, validação de checksums, cinco testes de manipulação dos pacotes e ShellCheck passaram no GitHub. Primeiro build remoto Cliamp em execução; nenhuma compilação nova ainda foi promovida para o canal do tablet. Falta validar o APK remoto, aprovar a publicação assinada e adicionar a URL após o índice estar disponível. Os arquivos de interface e helpers pessoais ainda não são empacotados pelo CI; manter como próxima tarefa separada.
+Receitas, validação de checksums, cinco testes de manipulação dos pacotes e ShellCheck passaram no GitHub. Build remoto Cliamp concluído (run 46428953153). Pacote 2.3.0-r1 promovido pelo run 46432334884; APK e índice assinados publicados no Pages. No tablet, apk verify aceitou o pacote, apk update aceitou o índice, apk policy mostrou a URL permanente e a simulação seletiva terminou sem mudanças, pois a versão instalada já é a mesma. Os arquivos de interface e helpers pessoais ainda não são empacotados pelo CI; manter como próxima tarefa separada.
