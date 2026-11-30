@@ -26,8 +26,8 @@ jobs:
           persist-credentials: false
       - name: Validate source overlay
         run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-yaml python3-argcomplete python3-tomli qemu-user-static binfmt-support kpartx
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y python3-yaml python3-argcomplete qemu-user-static binfmt-support kpartx
           python3 ci/validate.py
       - name: Restore download cache only (no keys, chroots or built APKs)
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
