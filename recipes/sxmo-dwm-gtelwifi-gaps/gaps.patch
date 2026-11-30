@@ -1,0 +1,115 @@
+--- sxmo-dwm-6.3.1-gcc14/config.def.h	2024-06-09 10:49:03.000000000 -0300
++++ sxmo-dwm-6.3.1-gaps/config.def.h	2026-11-02 10:28:04.646003590 -0300
+@@ -2,6 +2,9 @@
+ 
+ /* appearance */
+ static const unsigned int borderpx  = 1;        /* border pixel of windows */
++static const unsigned int outergap  = 10;       /* screen edge spacing */
++static const unsigned int innergap  = 5;        /* each side of adjacent windows */
++static const unsigned int panelheight = 48;     /* Quickshell bar when dwm bar is hidden */
+ static const unsigned int snap      = 32;       /* snap pixel */
+-static const int showbar            = 1;        /* 0 means no bar */
++static const int showbar            = 0;        /* Quickshell draws the bar */
+ static const int topbar             = 1;        /* 0 means bottom bar */
+--- sxmo-dwm-6.3.1-gcc14/dwm.c	2026-11-02 10:29:06.258070807 -0300
++++ sxmo-dwm-6.3.1-gaps/dwm.c	2026-11-02 10:28:28.186419230 -0300
+@@ -212,6 +212,7 @@
+ static void quit(const Arg *arg);
+ static Monitor *recttomon(int x, int y, int w, int h);
+ static void resize(Client *c, int x, int y, int w, int h, int interact);
++static void resizegapped(Client *c, Monitor *m, int x, int y, int w, int h);
+ static void resizeclient(Client *c, int x, int y, int w, int h);
+ static void resizemouse(const Arg *arg);
+ static void restack(Monitor *m);
+@@ -719,11 +720,11 @@
+ 	for(i = my = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
+ 		if(i < m->nmaster) {
+ 			h = (m->wh - my) / (MIN(n, m->nmaster) - i);
+-			resize(c, m->wx, m->wy + my, mw - (2*c->bw), h - (2*c->bw), False);
+-			my += HEIGHT(c);
++			resizegapped(c, m, m->wx, m->wy + my, mw, h);
++			my += h;
+ 		}
+ 		else
+-			resize(c, m->wx + mw, m->wy, m->ww - mw - (2*c->bw), m->wh - (2*c->bw), False);
++			resizegapped(c, m, m->wx + mw, m->wy, m->ww - mw, m->wh);
+ }
+ 
+ void
+@@ -744,9 +745,9 @@
+ 	}
+ 	for(i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
+ 		if(i < m->nmaster)
+-			resize(c, m->wx, m->wy, mw - (2*c->bw), m->wh - (2*c->bw), False);
++			resizegapped(c, m, m->wx, m->wy, mw, m->wh);
+ 		else
+-			resize(c, m->wx + mw, m->wy, m->ww - mw - (2*c->bw), m->wh - (2*c->bw), False);
++			resizegapped(c, m, m->wx + mw, m->wy, m->ww - mw, m->wh);
+ }
+ 
+ void
+@@ -1519,7 +1520,7 @@
+ 	if (n > 0) /* override layout symbol */
+ 		snprintf(m->ltsymbol, sizeof m->ltsymbol, "[%d]", n);
+ 	for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
+-		resize(c, m->wx, m->wy, m->ww - 2 * c->bw, m->wh - 2 * c->bw, 0);
++		resizegapped(c, m, m->wx, m->wy, m->ww, m->wh);
+ }
+ 
+ void
+@@ -1679,6 +1680,20 @@
+ 		resizeclient(c, x, y, w, h);
+ }
+ 
++/* Inset tiled cells without changing floating windows, the keyboard, or the bar. */
++void
++resizegapped(Client *c, Monitor *m, int x, int y, int w, int h)
++{
++	int left = (x <= m->wx) ? outergap : innergap;
++	int top = (y <= m->wy) ? outergap + (!m->showbar ? panelheight : 0) : innergap;
++	int right = (x + w >= m->wx + m->ww) ? outergap : innergap;
++	int bottom = (y + h >= m->wy + m->wh) ? outergap : innergap;
++
++	resize(c, x + left, y + top,
++	       MAX(1, w - left - right - 2 * c->bw),
++	       MAX(1, h - top - bottom - 2 * c->bw), 0);
++}
++
+ void
+ resizeclient(Client *c, int x, int y, int w, int h)
+ {
+@@ -2138,12 +2153,12 @@
+ 	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
+ 		if (i < m->nmaster) {
+ 			h = (m->wh - my) / (MIN(n, m->nmaster) - i);
+-			resize(c, m->wx, m->wy + my, mw - (2*c->bw), h - (2*c->bw), 0);
+-			my += HEIGHT(c);
++			resizegapped(c, m, m->wx, m->wy + my, mw, h);
++			my += h;
+ 		} else {
+ 			h = (m->wh - ty) / (n - i);
+-			resize(c, m->wx + mw, m->wy + ty, m->ww - mw - (2*c->bw), h - (2*c->bw), 0);
+-			ty += HEIGHT(c);
++			resizegapped(c, m, m->wx + mw, m->wy + ty, m->ww - mw, h);
++			ty += h;
+ 		}
+ }
+ 
+@@ -2785,13 +2800,13 @@
+ 	for (i = mx = 0, tx = m->wx, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+ 		if (i < m->nmaster) {
+ 			w = (m->ww - mx) / (MIN(n, m->nmaster) - i);
+-			resize(c, m->wx + mx, m->wy, w - (2 * c->bw), mh - (2 * c->bw), 0);
+-			mx += WIDTH(c);
++			resizegapped(c, m, m->wx + mx, m->wy, w, mh);
++			mx += w;
+ 		} else {
+ 			h = m->wh - mh;
+-			resize(c, tx, ty, tw - (2 * c->bw), h - (2 * c->bw), 0);
++			resizegapped(c, m, tx, ty, tw, h);
+ 			if (tw != m->ww)
+-				tx += WIDTH(c);
++				tx += tw;
+ 		}
+ 	}
+ }

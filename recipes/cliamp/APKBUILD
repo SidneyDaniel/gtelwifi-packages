@@ -1,0 +1,36 @@
+maintainer="SM-T560 local build <sm-t560@localhost.localdomain>"
+pkgname=cliamp
+pkgver=2.3.0
+pkgrel=1
+pkgdesc="Terminal music player for the SM-T560"
+url="https://github.com/bjarneo/cliamp"
+arch="armv7"
+license="MIT"
+# Build on the emulated ARMv7 root instead of using crossdirect for cgo audio.
+# Go downloads modules listed in go.sum and verifies their checksums.
+options="!check !pmb:crossdirect net"
+makedepends="go gcc musl-dev pkgconf alsa-lib-dev flac-dev libvorbis-dev libogg-dev mpg123-dev"
+source="cliamp-v$pkgver.tar.gz tablet-balanced-visualizer.patch"
+builddir="$srcdir/cliamp-$pkgver"
+
+build() {
+	cd "$builddir"
+	export CGO_ENABLED=1
+	export GOTOOLCHAIN=local
+	export GOFLAGS=-mod=readonly
+	export GOPROXY=https://proxy.golang.org
+	export GOSUMDB=sum.golang.org
+	export GOCACHE="$srcdir/go-cache"
+	export GOMODCACHE="$srcdir/go-modules"
+	go build -trimpath -ldflags="-s -w -X main.version=v$pkgver" -o cliamp .
+}
+
+package() {
+	install -Dm755 "$builddir/cliamp" "$pkgdir/usr/bin/cliamp"
+	install -Dm644 "$builddir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+sha512sums="
+73c12664fc221a9fe22bc4a631f1ff826fb5d516810e1777b08afbd75809eff73d71874227a443a5c3bc5a41cce9db26737c4e4941ae9bab97c308cc4bfeec55  cliamp-v2.3.0.tar.gz
+b91dfc94697f3f27ef87689e7870237f4dd5365bb67badc3433d01d9c2a12b148c451bb4e2e8b7844b76a4ef71c327901e4bf6ce7e906dd6c7e79118f5608815  tablet-balanced-visualizer.patch
+"

@@ -1,0 +1,14 @@
+--- a/drivers/misc/bcm-bt-rfkill.c
++++ b/drivers/misc/bcm-bt-rfkill.c
+@@ -132,11 +132,6 @@
+        printk("bcm_bt_rfkill_probe in\n");
+ 	const struct of_device_id *match = NULL;
+ 
+-	if(lpcharge) {
+-		printk("%s skip : LPM mode.\n", __func__);
+-		goto out;
+-	}
+-
+ 	match = of_match_device(bcm_bt_rfkill_of_match, &pdev->dev);
+ 	if (!match) {
+ 		pr_err("%s: **INFO** No matcing device found\n", __func__);

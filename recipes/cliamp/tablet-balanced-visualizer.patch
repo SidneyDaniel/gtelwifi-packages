@@ -1,0 +1,32 @@
+--- a/main.go
++++ b/main.go
+@@ -51,6 +51,6 @@
+ var version string
+ 
+ const (
+-	defaultUIFPS  = 20
++	defaultUIFPS  = 12
+ 	lowPowerUIFPS = 5
+ )
+--- a/ui/tick.go
++++ b/ui/tick.go
+@@ -6,5 +6,6 @@
+ const (
+ 	TickAnim    = 16 * time.Millisecond  // ~60 FPS — smooth bar/wave/scope animation cadence
+ 	TickWave    = TickAnim               // ~60 FPS — waveform modes (no FFT)
++	TickBalanced = time.Second / 12      // cap tablet visualizer work at ~12 FPS
+ 	TickFast    = 50 * time.Millisecond  // 20 FPS — per-frame-animated spectrum modes
+ 	TickAnalyze = 33 * time.Millisecond  // ~30 Hz — FFT analysis cadence (independent of animation)
+--- a/ui/model/tick.go
++++ b/ui/model/tick.go
+@@ -160,6 +160,10 @@
+ }
+ 
+ func (m *Model) tickInterval() time.Duration {
++	return max(m.requestedTickInterval(), ui.TickBalanced)
++}
++
++func (m *Model) requestedTickInterval() time.Duration {
+ 	if m.termTitle.introActive {
+ 		return ui.TickFast
+ 	}

@@ -1,0 +1,15 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -149,5 +149,6 @@
+ set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml_modules)
+ 
++add_subdirectory(vendor/CLI11)
+ add_subdirectory(src)
+ 
+ if (USE_JEMALLOC)
+--- a/src/launch/CMakeLists.txt
++++ b/src/launch/CMakeLists.txt
+@@ -1,3 +1,2 @@
+-find_package(CLI11 CONFIG REQUIRED)
+ 
+ qt_add_library(quickshell-launch STATIC

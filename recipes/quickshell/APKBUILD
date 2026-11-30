@@ -1,0 +1,74 @@
+maintainer="SM-T560 local build <sm-t560@localhost.localdomain>"
+pkgname=quickshell
+pkgver=0.3.2
+pkgrel=0
+pkgdesc="QtQuick desktop shell toolkit, X11 build for SM-T560"
+url="https://quickshell.org"
+arch="armv7"
+license="LGPL-3.0-only"
+# Qt's CMake toolchain probes fail through pmbootstrap crossdirect on this host.
+# Build with the ARMv7 compiler inside the emulated buildroot instead.
+options="!check !pmb:crossdirect"
+makedepends="
+	cmake
+	samurai
+	pkgconf
+	qt6-qtbase-dev
+	qt6-qtbase-private-dev
+	qt6-qtdeclarative-dev
+	qt6-qtdeclarative-private-dev
+	qt6-qtshadertools-dev
+	spirv-tools-dev
+	libdrm-dev
+	libxcb-dev
+"
+# Quickshell uses private Qt APIs; rebuild this package when Qt changes.
+depends="qt6-qtbase=6.11.1-r3 qt6-qtdeclarative=6.11.1-r1 qt6-qtbase-x11 qt6-qtsvg"
+source="
+	quickshell-v$pkgver.tar.gz
+	CLI11-v2.6.1.tar.gz
+	quickshell-vendor-cli11.patch
+"
+builddir="$srcdir/quickshell-$pkgver"
+
+prepare() {
+	default_prepare
+	mkdir -p "$builddir/vendor"
+	mv "$srcdir/CLI11-2.6.1" "$builddir/vendor/CLI11"
+}
+
+build() {
+	cmake -S "$builddir" -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DDISTRIBUTOR='Local SM-T560 research build' \
+		-DGIT_REVISION=v0.3.2 \
+		-DCRASH_HANDLER=OFF \
+		-DUSE_JEMALLOC=OFF \
+		-DWAYLAND=OFF \
+		-DX11=ON \
+		-DI3=OFF \
+		-DSERVICE_PIPEWIRE=OFF \
+		-DSERVICE_PAM=OFF \
+		-DSERVICE_POLKIT=OFF \
+		-DSERVICE_GREETD=OFF \
+		-DSERVICE_UPOWER=OFF \
+		-DBLUETOOTH=OFF \
+		-DNETWORK=OFF \
+		-DCLI11_BUILD_TESTS=OFF \
+		-DCLI11_BUILD_EXAMPLES=OFF \
+		-DCLI11_BUILD_DOCS=OFF \
+		-DCLI11_SANITIZERS=OFF
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+
+sha512sums="
+b7af28e2d974076aeb62ac27b9b79e8f7e2ef73741ae9c61aab61cadcfb991d32c6593221e24ceb6905303f071059d6205327fdc34012fd9c463917eec89ccb2  quickshell-v0.3.2.tar.gz
+28ff846ca0b736c784d1660b4d1470f34f55fed650c80fb6a2ec26519eaacbb80dd1aa951a4517097579f4aa0cf9527a13f3359744e589e31f852d1bea0ecfc8  CLI11-v2.6.1.tar.gz
+93311205486e6e5537d445412d207b28e3d4ce27f5ec3e1374d390aab992af7c5d2d794d699dccd1e479f02ae614920c244522b081364025e25c34410aeb46cc  quickshell-vendor-cli11.patch
+"

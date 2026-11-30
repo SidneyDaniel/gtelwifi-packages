@@ -7,7 +7,7 @@ Consolidado em 2026-11-30 a partir de registros locais até 2026-11-18. O SSH US
 | Sistema | postmarketOS, Xorg, DWM/SXMO, Quickshell no SM-T560 | Revalidar boot e recuperação com versões publicadas |
 | Cliamp | Rádio, ALSA 44,1 kHz e visualizador a 12 FPS confirmados | Comparar pacote CI com versão instalada |
 | Bluetooth | LG-PK3 pareada, A2DP e tom confirmados; menus testados | Recuperação após desconexão e longa duração |
-| Spotify | Reprodução confirmada, runtime isolado, ponte FIFO Bluetooth | Renovação do build Soloist que expira; boot e recuperação |
+| Spotify | Reprodução interna e Bluetooth confirmadas, runtime isolado, ponte FIFO testada | Renovação do build Soloist que expira; boot e recuperação após desconexão física |
 | Interface | Favoritos, brilho, volume, calendário, clima e controles presentes | Toque físico e regressões de cada fluxo |
 | Composição | Lampejo de borda e fundo dos submenus investigados | Correção visual comprovada; picom isolado proposto |
 | Suspensão | Investigação realizada | Suspender/retomar não comprovado |

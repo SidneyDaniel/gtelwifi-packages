@@ -33,7 +33,7 @@ sudo apk upgrade --simulate cliamp
 sudo apk upgrade cliamp
 ```
 
-Esse processo só altera os pacotes selecionados. Para uma nova receita gerar upgrade, aumente `pkgrel` ou `pkgver`. Não substitua um `.apk` mantendo o mesmo nome e versão. Não use `apk upgrade --prune`, que já removeu componentes personalizados deste port.
+O comando seleciona o pacote alvo, mas dependências resolvidas pelo APK também podem mudar; confira a simulação. Para uma nova receita gerar upgrade, aumente `pkgrel` ou `pkgver`. Não substitua um `.apk` mantendo o mesmo nome e versão. Não use `apk upgrade --prune`, que já removeu componentes personalizados deste port.
 
 ## Assinatura no CI
 

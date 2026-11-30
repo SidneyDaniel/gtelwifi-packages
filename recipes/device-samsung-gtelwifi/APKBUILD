@@ -1,0 +1,35 @@
+# Archived: unmaintained
+# Reference: <https://postmarketos.org/devicepkg>
+maintainer=""
+pkgname=device-samsung-gtelwifi
+pkgdesc="Samsung Galaxy Tab E 9.6"
+pkgver=2
+pkgrel=2
+url="https://postmarketos.org"
+license="MIT"
+arch="armv7"
+options="!check !archcheck"
+depends="postmarketos-base linux-samsung-gtelwifi mkbootimg msm-fb-refresher"
+makedepends="devicepkg-dev"
+subpackages="$pkgname-nonfree-firmware:nonfree_firmware"
+source="deviceinfo kernel-cmdline.conf"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+nonfree_firmware() {
+	pkgdesc="Wifi firmware"
+	depends="firmware-samsung-gtelwifi-wifi"
+	mkdir "$subpkgdir"
+}
+
+
+sha512sums="
+756028396f56d0fd370a2103cb9dbb6f040c1cce89ed6fc01cd6f55e9f773ac100c43c4b25da660f0ee1de28cd3151ef7796b4cd1d75f93e2b474d68ae515a5f  deviceinfo
+b280f63d522719208a91cad3e996b7b1fcacbc0490818651256a5e4035faee79fa91e1e3dd1e92f632c3ba4cfe889c447e7b11994ebddccd58e5ae70e9bc7b47  kernel-cmdline.conf
+"

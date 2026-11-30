@@ -1,0 +1,26 @@
+maintainer="SM-T560 local build <sm-t560@localhost.localdomain>"
+pkgname=sxmo-dwm-gtelwifi-gaps
+pkgver=6.3.1
+pkgrel=1
+pkgdesc="Local SXMO DWM with tablet window gaps and hidden startup bar"
+url="https://git.sr.ht/~mil/sxmo-dwm"
+arch="armv7"
+license="MIT"
+options="!check !pmb:crossdirect"
+makedepends="libxft-dev libx11-dev libxinerama-dev pango-dev libxcb-dev xcb-util-dev"
+source="sxmo-dwm-$pkgver.tar.gz gcc14.patch gaps.patch"
+builddir="$srcdir/sxmo-dwm-$pkgver"
+
+build() {
+	make X11INC=/usr/include/X11 X11LIB=/usr/lib/X11 FREETYPEINC=/usr/include/freetype2
+}
+
+package() {
+	install -Dm755 "$builddir/dwm" "$pkgdir/usr/bin/dwm-gtelwifi-gaps"
+}
+
+sha512sums="
+e03dead13e4586f5bfe8cc47f090ccb28c97c3e4541da997ddf47ee160eea92cb21535048835d2f0992de1da7695c961d80eb7a4727584ddfdbfadae2e2d76eb  sxmo-dwm-6.3.1.tar.gz
+9e656717f4e15721cc718f115f27b2267bc7a9d979b7429d1594107309d150ac43421b0609c1af99b3c2d3eeee7e655138c0c4c225d10704f12bc1e65773de7a  gcc14.patch
+40c2d4eaf3b80740e10016d82c877a43169aa8dfda97ed0391989297bd0aee2da91e3e6be6b2019bc3b385068c32bd518180579421497fd9230fabe916076744  gaps.patch
+"
