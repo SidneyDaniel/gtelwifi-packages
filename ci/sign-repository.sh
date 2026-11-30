@@ -20,7 +20,7 @@ done
 python3 /src/ci/merge.py /incoming "$repo"
 cd "$repo"
 umask 022
-apk index --output APKINDEX.tar.gz.new ./*.apk
+apk --keys-dir /run/signing/public index --output APKINDEX.tar.gz.new ./*.apk
 abuild-sign -k /run/signing/key.rsa -p /run/signing/public/gtelwifi-ci.rsa.pub APKINDEX.tar.gz.new
 # apk verify is intended for packages; use apk update to verify the index as a client.
 mv APKINDEX.tar.gz.new APKINDEX.tar.gz
