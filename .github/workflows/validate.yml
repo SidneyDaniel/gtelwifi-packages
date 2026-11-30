@@ -22,4 +22,4 @@ jobs:
           sudo apt-get install -y python3-yaml shellcheck
           python3 ci/validate.py
           python3 -m unittest discover -s ci -p 'test_*.py' -v
-          shellcheck ci/*.sh
+          shellcheck -x ci/*.sh

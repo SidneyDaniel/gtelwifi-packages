@@ -15,7 +15,7 @@ Validação local:
 ```sh
 python3 ci/validate.py
 python3 -m unittest discover -s ci -p 'test_*.py' -v
-shellcheck ci/*.sh
+shellcheck -x ci/*.sh
 ```
 
 A assinatura é verificada por apk dentro do contêiner de publicação. Veja docs/UPDATES.md para configuração, recuperação e chave pública.
