@@ -19,3 +19,5 @@ shellcheck -x ci/*.sh
 ```
 
 A assinatura é verificada por apk dentro do contêiner de publicação. Veja docs/UPDATES.md para configuração, recuperação e chave pública.
+
+A base pmaports inclui commits locais do port ausentes no servidor upstream. `vendor/pmaports-0564a3f.tar.gz` é um git archive exato do commit documentado (sem metadados Git), verificado por SHA256. A preparação cria um repositório Git efêmero desse snapshot para o pmbootstrap. pmbootstrap também é conferido pelo commit da tag.

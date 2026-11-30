@@ -9,14 +9,13 @@ if [[ ! -d "$CI_STATE/pmbootstrap/.git" ]]; then
   git clone --depth 1 --branch "$PMBOOTSTRAP_VERSION" https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$CI_STATE/pmbootstrap"
 fi
 [[ $(python3 "$CI_STATE/pmbootstrap/pmbootstrap.py" --version) == "$PMBOOTSTRAP_VERSION" ]]
-if [[ ! -d "$CI_STATE/pmaports/.git" ]]; then
-  git init "$CI_STATE/pmaports"
-  git -C "$CI_STATE/pmaports" remote add origin https://gitlab.postmarketos.org/postmarketOS/pmaports.git
-fi
-git -C "$CI_STATE/pmaports" fetch --depth 1 origin "$PMAPORTS_COMMIT"
-git -C "$CI_STATE/pmaports" checkout --detach FETCH_HEAD
-[[ $(git -C "$CI_STATE/pmaports" rev-parse HEAD) == "$PMAPORTS_COMMIT" ]]
-[[ -z $(git -C "$CI_STATE/pmaports" status --porcelain) ]]
+[[ $(git -C "$CI_STATE/pmbootstrap" rev-parse HEAD) == "$PMBOOTSTRAP_COMMIT" ]]
+printf '%s  %s\n' "$PMAPORTS_ARCHIVE_SHA256" vendor/pmaports-0564a3f.tar.gz | sha256sum -c -
+mkdir -p "$CI_STATE/pmaports"
+tar -xzf vendor/pmaports-0564a3f.tar.gz -C "$CI_STATE/pmaports"
+git -C "$CI_STATE/pmaports" init
+git -C "$CI_STATE/pmaports" add .
+git -C "$CI_STATE/pmaports" -c user.name=gtelwifi-ci -c user.email=gtelwifi-ci@localhost commit -qm "Snapshot of $PMAPORTS_COMMIT"
 for name in cliamp quickshell sxmo-dwm-gtelwifi-gaps; do
   mkdir -p "$CI_STATE/pmaports/temp/$name"
   cp -a "recipes/$name/." "$CI_STATE/pmaports/temp/$name/"
