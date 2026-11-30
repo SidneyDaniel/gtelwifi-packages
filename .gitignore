@@ -1,0 +1,7 @@
+*.rsa
+*.rsa.key
+*.pem
+.env*
+work/
+dist/
+__pycache__/
