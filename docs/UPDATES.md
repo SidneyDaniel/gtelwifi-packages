@@ -37,7 +37,7 @@ O comando seleciona o pacote alvo, mas dependências resolvidas pelo APK também
 
 ## Assinatura no CI
 
-`APK_SIGNING_KEY` é um secret criptografado do repositório, autorizado pelo proprietário. A chave pública está em `keys/`; a privada nunca entra em commits, artefatos ou logs. Build de PR não recebe essa chave. Publicação só ocorre por execução manual confiável. A cópia local de recuperação é guardada fora deste repositório com modo 0600.
+`APK_SIGNING_KEY` é um secret criptografado do repositório, autorizado pelo proprietário. A chave pública está em `keys/`; a privada nunca entra em commits, artefatos ou logs. Build de PR não recebe essa chave. Publicação ocorre por execução manual no branch main, com aprovação do proprietário no ambiente `apk-publication` antes da assinatura. A cópia local de recuperação é guardada fora deste repositório com modo 0600.
 
 ## Recuperação e rotação
 

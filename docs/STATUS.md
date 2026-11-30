@@ -1,6 +1,6 @@
 # Estado técnico e pendências
 
-Consolidado em 2026-11-30 a partir de registros locais até 2026-11-18. O SSH USB não respondeu na preparação do CI; estado atual não confirmado.
+Consolidado em 2026-11-30 a partir de registros locais até 2026-11-18. O SSH USB respondeu após reconexão em 30/11: armv7, kernel 3.10.17, apk-tools 3.0.9-r0, Cliamp 2.3.0-r1 e Quickshell 0.3.2-r0. A chave pública do CI foi instalada e verificada. Os demais estados abaixo são históricos, não testes repetidos nesta etapa.
 
 | Área | Evidência histórica | Pendente |
 |---|---|---|
@@ -21,3 +21,7 @@ O resumo antigo era de 10/11 e misturava tarefas históricas com pendências. Es
 ## Critério de release
 
 Registrar commit das receitas, versões, hashes dos pacotes, resultado do CI e teste no aparelho. Manter build de teste separado de promoção para o canal de atualização. Não marcar um teste visual ou de boot como aprovado somente porque compilou.
+
+## CI em 30/11
+
+Receitas, validação de checksums, cinco testes de manipulação dos pacotes e ShellCheck passaram no GitHub. Primeiro build remoto Cliamp em execução; nenhuma compilação nova ainda foi promovida para o canal do tablet. Falta validar o APK remoto, aprovar a publicação assinada e adicionar a URL após o índice estar disponível. Os arquivos de interface e helpers pessoais ainda não são empacotados pelo CI; manter como próxima tarefa separada.
