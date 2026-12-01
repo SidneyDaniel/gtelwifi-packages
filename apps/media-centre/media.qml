@@ -20,6 +20,8 @@ FloatingWindow {
     property string message: "Suas músicas, em um só lugar."
     property bool errorMessage: false
     property string pendingAction: ""
+    property bool bluetoothOpen: false
+    property var bluetooth: ({power: "unavailable", visible: false, devices: [], message: ""})
     property var queueItems: []
     property string queueError: ""
     property var environment: ({temperature: null, humidity: null, battery: null, charging: false})
@@ -73,6 +75,17 @@ FloatingWindow {
         return /^https?:\/\//.test(url || "") || /^file:\/\//.test(url || "") ? url : ""
     }
 
+    function refreshBluetooth() {
+        if (!bluetoothProcess.running && !busy) bluetoothProcess.running = true
+    }
+    Process {
+        id: bluetoothProcess
+        command: [window.helper, "bt-status"]
+        stdout: StdioCollector {
+            onStreamFinished: { try { const data = JSON.parse(text); if (data.ok) window.bluetooth = data.bluetooth } catch (e) { } }
+        }
+    }
+    Timer { interval: 8000; running: window.visible && window.bluetoothOpen; repeat: true; onTriggered: window.refreshBluetooth() }
     function refreshQueue() {
         if (source === "spotify" && !queueProcess.running && !busy) queueProcess.running = true
     }
@@ -149,6 +162,7 @@ FloatingWindow {
             onStreamFinished: {
                 try {
                     const data = JSON.parse(text)
+                    if (data.ok && data.bluetooth) window.bluetooth = data.bluetooth
                     if (data.ok && data.queue) window.queueItems = data.queue
                     if (data.ok && data.outputs) window.audio = data
                     window.errorMessage = !data.ok
@@ -173,18 +187,19 @@ FloatingWindow {
                 }
             }
         }
-        onExited: { queueAfterAction.restart(); updateAfterAction.restart(); if (window.pendingAction !== "search") favoritesAfterAction.restart() }
+        onExited: { bluetoothAfterAction.restart(); queueAfterAction.restart(); updateAfterAction.restart(); if (window.pendingAction !== "search") favoritesAfterAction.restart() }
     }
     Timer { interval: 2500; repeat: true; running: window.visible; onTriggered: window.refresh() }
+    Timer { id: bluetoothAfterAction; interval: 600; onTriggered: { if (window.bluetoothOpen) window.refreshBluetooth(); window.refreshAudio() } }
     Timer { id: queueAfterAction; interval: 1200; onTriggered: window.refreshQueue() }
     Timer { id: updateAfterAction; interval: 600; onTriggered: window.refresh() }
     Timer { id: favoritesAfterAction; interval: 900; onTriggered: window.loadFavorites() }
-    Component.onCompleted: { refresh(); loadFavorites(); refreshAudio(); environmentProcess.running = true }
+    Component.onCompleted: { refresh(); loadFavorites(); refreshAudio(); environmentProcess.running = true; refreshBluetooth() }
 
     Item {
         anchors.fill: parent
         focus: true
-        Keys.onEscapePressed: { if (window.keyboardOpen) window.keyboardOpen = false; else if (window.audioOpen) window.audioOpen = false; else Qt.quit() }
+        Keys.onEscapePressed: { if (window.keyboardOpen) window.keyboardOpen = false; else if (window.bluetoothOpen) window.bluetoothOpen = false; else if (window.audioOpen) window.audioOpen = false; else Qt.quit() }
         Rectangle { anchors.fill: parent; color: "#17151c" }
         CoverImage {
             anchors.fill: parent
@@ -378,11 +393,15 @@ FloatingWindow {
             id: footer
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 30; rightMargin: 30; bottomMargin: 22 }
             height: 48
-            MediaButton { id: speaker; width: 188; height: 48; label: "Som  ·  " + window.audio.volume + "%  ▴"; selected: window.audioOpen; textSize: 14; onClicked: { window.audioOpen = !window.audioOpen; if (window.audioOpen) window.refreshAudio() } }
+            MediaButton { id: speaker; width: 188; height: 48; label: "Som  ·  " + window.audio.volume + "%  ▴"; selected: window.audioOpen; textSize: 14; onClicked: { window.audioOpen = !window.audioOpen; window.bluetoothOpen = false; if (window.audioOpen) window.refreshAudio() } }
             Text { anchors { left: speaker.right; right: telemetry.left; verticalCenter: parent.verticalCenter; leftMargin: 20; rightMargin: 18 } text: window.message; color: window.errorMessage ? "#ffb5b8" : "#aa9ab7"; font.pixelSize: 12; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
             Row {
                 id: telemetry
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter } spacing: 9
+                MediaButton {
+                    width: 112; height: 48; label: "Bluetooth"; textSize: 12; selected: window.bluetoothOpen
+                    onClicked: { window.bluetoothOpen = !window.bluetoothOpen; window.audioOpen = false; if (window.bluetoothOpen) window.refreshBluetooth() }
+                }
                 Repeater {
                     model: [
                         {label: "CLIMA", value: window.environment.temperature === null ? "—" : window.environment.temperature + "°C"},
@@ -398,6 +417,62 @@ FloatingWindow {
                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.value; color: "#ead6f6"; font.pixelSize: 16; font.bold: true }
                         }
                     }
+                }
+            }
+        }
+        Rectangle {
+            anchors { right: footer.right; bottom: footer.top; bottomMargin: 12 }
+            width: 464; height: 494; radius: 28; color: "#fc292330"; border.color: "#80668f"; z: 9
+            visible: window.bluetoothOpen
+            Column {
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22 }
+                spacing: 14
+                Row {
+                    width: parent.width; spacing: 8
+                    Column {
+                        width: parent.width - 80; spacing: 4
+                        Text { text: "Bluetooth"; color: "#faf1ff"; font.pixelSize: 24; font.bold: true }
+                        Text { text: window.bluetooth.power === "on" ? "LIGADO" : window.bluetooth.power === "off" ? "DESLIGADO" : "INDISPONÍVEL"; color: "#bea3d0"; font.pixelSize: 10; font.letterSpacing: 2 }
+                    }
+                    MediaButton { width: 72; height: 36; label: "Fechar"; textSize: 12; onClicked: window.bluetoothOpen = false }
+                }
+                Row {
+                    spacing: 8
+                    MediaButton { width: 132; height: 46; label: window.bluetooth.power === "on" ? "Desligar" : "Ligar"; primary: window.bluetooth.power !== "on"; textSize: 14; enabled: !window.busy; onClicked: window.dispatch("bt-power", {enabled: window.bluetooth.power !== "on"}) }
+                    MediaButton { width: 132; height: 46; label: window.busy && window.pendingAction === "bt-scan" ? "Buscando…" : "Buscar"; textSize: 14; enabled: !window.busy && window.bluetooth.power === "on"; onClicked: window.dispatch("bt-scan") }
+                    MediaButton { width: 132; height: 46; label: window.bluetooth.visible ? "Visível · 2 min" : "Ficar visível"; selected: window.bluetooth.visible; textSize: 12; enabled: !window.busy && window.bluetooth.power === "on"; onClicked: window.dispatch("bt-visible", {enabled: !window.bluetooth.visible}) }
+                }
+                Text { text: "DISPOSITIVOS  ·  " + window.bluetooth.devices.length; color: "#b7a2c7"; font.pixelSize: 10; font.letterSpacing: 1 }
+                ListView {
+                    id: bluetoothList
+                    width: parent.width; height: 244; clip: true; spacing: 8; model: window.bluetooth.devices
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: bluetoothList.width; height: 76; radius: 19; color: "#3a2e43"
+                        Column {
+                            anchors { left: parent.left; right: deviceAction.left; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 9 }
+                            spacing: 5
+                            Text { text: modelData.name; width: parent.width; elide: Text.ElideRight; color: "#faf1ff"; font.pixelSize: 15 }
+                            Text { text: modelData.connected ? "Conectado" : modelData.paired ? "Pareado" : "Disponível para parear"; color: "#b9a2cc"; font.pixelSize: 11 }
+                        }
+                        MediaButton {
+                            id: deviceAction
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 9 }
+                            width: 114; height: 44; textSize: 12; selected: modelData.connected
+                            label: modelData.connected ? "Desconectar" : modelData.paired ? "Conectar" : "Parear"
+                            enabled: !window.busy && window.bluetooth.power === "on"
+                            onClicked: window.dispatch(modelData.connected ? "bt-disconnect" : "bt-connect", {address: modelData.address})
+                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent; width: parent.width - 24; visible: bluetoothList.count === 0
+                        text: window.bluetooth.power !== "on" ? "Ligue o Bluetooth para começar." : "Coloque o aparelho em modo de\npareamento e toque em Buscar."
+                        horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: "#bdacc8"; font.pixelSize: 15; lineHeight: 1.4
+                    }
+                }
+                Text {
+                    width: parent.width; height: 44; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; color: window.errorMessage ? "#ffb5b8" : "#b7a2c7"; font.pixelSize: 11
+                    text: window.busy && window.pendingAction.startsWith("bt-") ? (window.pendingAction === "bt-scan" ? "Buscando aparelhos próximos…" : "Aguarde a operação Bluetooth…") : window.pendingAction.startsWith("bt-") ? window.message : "Para ouvir na caixa conectada, selecione-a no menu Som. Um novo pareamento pode abrir o terminal para confirmação."
                 }
             }
         }

@@ -162,6 +162,78 @@ def stop_headless():
             pass
 
 
+CONNECTIONS = HOME / '.local/bin/gtelwifi-connection-menu.sh'
+BT_POWER = HOME / '.local/bin/gtelwifi-bluetooth-toggle.sh'
+MAC = re.compile(r'[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}')
+
+
+def bluetooth_state(refresh=True):
+    if refresh:
+        run([CONNECTIONS, 'bt-advanced-status'], 20)
+    cache = HOME / '.cache/gtelwifi'
+    def read(name):
+        try:
+            return (cache / name).read_text().strip()
+        except OSError:
+            return ''
+    flags = read('bluetooth-advanced-state').split('|')
+    devices = {}
+    for line in read('bluetooth-devices').splitlines():
+        address, sep, name = line.partition('\t')
+        if sep and MAC.fullmatch(address):
+            devices[address.upper()] = {'address': address.upper(), 'name': name, 'paired': False, 'connected': False}
+    for line in read('bluetooth-paired').splitlines():
+        fields = line.split('\t')
+        if len(fields) == 3 and MAC.fullmatch(fields[1]):
+            address = fields[1].upper()
+            devices[address] = {'address': address, 'name': fields[0], 'paired': True, 'connected': fields[2] == 'connected'}
+    powered = flags[0] if flags and flags[0] in ('on', 'off') else 'unavailable'
+    return {'bluetooth': {'power': powered, 'visible': len(flags) > 1 and flags[1] == 'yes',
+                         'devices': sorted(devices.values(), key=lambda d: (not d['connected'], not d['paired'], d['name'].lower())) if powered == 'on' else [],
+                         'message': read('bluetooth-action-status')}}
+
+
+def bluetooth_action(action, payload):
+    if action == 'bt-power':
+        desired = payload.get('enabled')
+        if not isinstance(desired, bool):
+            raise ValueError('Estado Bluetooth inválido.')
+        current = bluetooth_state()['bluetooth']['power']
+        if (current == 'on') != desired or current == 'unavailable':
+            run([BT_POWER, 'toggle'], 30)
+        result = bluetooth_state()
+        if (result['bluetooth']['power'] == 'on') != desired or result['bluetooth']['power'] == 'unavailable':
+            raise RuntimeError('Não foi possível alterar o Bluetooth.')
+        return dict(result, message='Bluetooth ligado.' if desired else 'Bluetooth desligado.')
+    if action == 'bt-scan':
+        if bluetooth_state()['bluetooth']['power'] != 'on':
+            raise ValueError('Ligue o Bluetooth antes de buscar.')
+        run([CONNECTIONS, 'bt-scan'], 35)
+        return dict(bluetooth_state(), message='Busca Bluetooth concluída.')
+    if action == 'bt-visible':
+        if not isinstance(payload.get('enabled'), bool):
+            raise ValueError('Visibilidade inválida.')
+        run([CONNECTIONS, 'bt-visibility', 'on' if payload['enabled'] else 'off'], 20)
+        result = bluetooth_state()
+        if result['bluetooth']['visible'] != payload['enabled']:
+            raise RuntimeError('Não foi possível alterar a visibilidade.')
+        return dict(result, message='Visibilidade atualizada.')
+    address = str(payload.get('address', ''))
+    if not MAC.fullmatch(address):
+        raise ValueError('Endereço Bluetooth inválido.')
+    if action not in ('bt-connect', 'bt-disconnect'):
+        raise ValueError('Ação Bluetooth inválida.')
+    known = bluetooth_state()['bluetooth']['devices']
+    if address.upper() not in [d['address'] for d in known]:
+        raise ValueError('Atualize a busca antes de conectar este dispositivo.')
+    run([CONNECTIONS, action, address], 100)
+    result = bluetooth_state()
+    device = next((d for d in result['bluetooth']['devices'] if d['address'] == address.upper()), {})
+    if device.get('connected', False) != (action == 'bt-connect'):
+        raise RuntimeError(result['bluetooth']['message'] or 'Não foi possível concluir a conexão Bluetooth.')
+    return dict(result, message=result['bluetooth']['message'] or 'Bluetooth atualizado.')
+
+
 def spotify_queue():
     if not spotify_running():
         return []
@@ -323,6 +395,10 @@ def main(action, payload):
     source = payload.get('source', 'radio')
     if source not in ('radio', 'spotify'):
         raise ValueError('Fonte inválida')
+    if action == 'bt-status':
+        return bluetooth_state()
+    if action in ('bt-power', 'bt-scan', 'bt-visible', 'bt-connect', 'bt-disconnect'):
+        return bluetooth_action(action, payload)
     if action == 'queue':
         return {'queue': spotify_queue()}
     if action == 'queue-select':
@@ -453,7 +529,7 @@ if __name__ == '__main__':
         action = sys.argv[1] if len(sys.argv) > 1 else 'status'
         payload = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
         with (CACHE / 'command.lock').open('w') as lock:
-            if action not in ('status', 'audio-status', 'queue', 'environment'):
+            if action not in ('status', 'audio-status', 'queue', 'environment', 'bt-status'):
                 fcntl.flock(lock, fcntl.LOCK_EX)
             result = main(action, payload)
         print(json.dumps(dict(ok=True, **result), ensure_ascii=False))

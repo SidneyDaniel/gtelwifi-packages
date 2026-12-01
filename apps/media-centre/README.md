@@ -59,3 +59,11 @@ Rodapé: temperatura ambiente e umidade do local já configurado no helper do pa
 Validação no tablet: escolha da segunda entrada por clique X11 iniciou essa faixa e manteve as seguintes na ordem; indicadores reais renderizados em captura 1280×800. Testes isolados conferiram avanço do prefixo da fila sem substituir contexto e rejeição de UID obsoleto sem enviar comandos. Verificações de áudio anteriores continuam passando.
 
 Referências oficiais: [fila JSON e controles CLI](https://developer.spotify.com/documentation/soloist/reference/soloist-ctl), [comandos disponíveis e entradas da fila](https://developer.spotify.com/documentation/soloist/reference/websocket-api).
+
+## Bluetooth na central
+
+Botão Bluetooth junto aos indicadores do rodapé abre/fecha um popup no mesmo estilo do menu Som. Os dois popups são mutuamente exclusivos. Permite ligar/desligar, buscar aparelhos próximos, habilitar visibilidade temporária por 2 minutos, listar pareados/descobertos e conectar/desconectar. Reutiliza `gtelwifi-bluetooth-toggle.sh` e `gtelwifi-connection-menu.sh`; novos pareamentos seguem o fluxo existente, que pode abrir um terminal para confirmação. Para ouvir na caixa, selecione a saída no menu Som após conectar.
+
+A lista é atualizada ao abrir e a cada 8 segundos enquanto o popup está visível. Ações validam endereços MAC, recusam aparelhos ausentes da lista e verificam o estado final em vez de presumir sucesso pelo retorno do helper. O pedido de ligar/desligar é explícito e idempotente.
+
+Validação: popup real inspecionado em 1280×800; LG-PK3 pareada exibida como desconectada; desligar e religar exercitados pela interface e confirmados no controlador, terminando ligado. Testes isolados cobrem MAC inválido, aparelho desconhecido, pedido de energia idempotente e erro de conexão. A conexão física com a caixa depende de ela estar ligada e disponível; não foi confirmada nesta etapa.
