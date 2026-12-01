@@ -2,6 +2,7 @@ import QtQuick
 Rectangle {
     id: button
     property string label: ""
+    property url iconSource: ""
     property bool primary: false
     property bool selected: false
     property int textSize: 17
@@ -20,5 +21,6 @@ Rectangle {
         font.weight: Font.Medium
         color: button.primary ? "#20271b" : "#f5edf7"
     }
+    Image { anchors.centerIn: parent; width: 24; height: 24; source: button.iconSource; visible: button.iconSource.toString() !== ""; sourceSize.width: 48; sourceSize.height: 48 }
     MouseArea { id: hit; anchors.fill: parent; onClicked: button.clicked() }
 }

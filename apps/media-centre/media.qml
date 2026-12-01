@@ -399,7 +399,7 @@ FloatingWindow {
                 id: telemetry
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter } spacing: 9
                 MediaButton {
-                    width: 112; height: 48; label: "Bluetooth"; textSize: 12; selected: window.bluetoothOpen
+                    width: 48; height: 48; iconSource: "bluetooth.svg"; selected: window.bluetoothOpen
                     onClicked: { window.bluetoothOpen = !window.bluetoothOpen; window.audioOpen = false; if (window.bluetoothOpen) window.refreshBluetooth() }
                 }
                 Repeater {
