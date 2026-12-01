@@ -49,3 +49,13 @@ A implementação usa a API Cliamp V2 e o controle Soloist existente; não depen
 Interface conferida por captura real em 1280×800, sem erros de QML no recarregamento final. Controle de volume exercitado pela interface (67 → 73%, quantização do mixer) e restaurado a 67%. Seleção da saída já ativa validada sem interromper reprodução. Testes isolados validaram rejeição de saída indisponível antes de tocar nos players, restauração de faixa/posição Spotify após troca simulada e validação dos limites de volume. Não havia caixa Bluetooth conectada nesta etapa: a troca física A2DP e a retomada audível precisam ser conferidas com ela ligada.
 
 Referências visuais: [Caelestia Media](https://github.com/caelestia-dots/shell/blob/main/modules/dashboard/Media.qml) e [controles Quickshell no r/unixporn](https://www.reddit.com/r/unixporn/comments/1rlxgby/hyprland_a_beautiful_music_player_and_an_updated/). Implementação própria adaptada ao renderizador por software do tablet.
+
+## Fila Spotify e indicadores no rodapé
+
+O cartão lateral do Spotify exibe até 15 próximas faixas fornecidas pelo Soloist, com título/artista, rolagem, atualização a cada 10 segundos e botão Atualizar. A API não oferece salto direto por UID: tocar em uma entrada avança pela fila até ela, verificando cada transição e preservando a ordem restante. A ação tem limite de espera e rejeita uma seleção que ficou desatualizada. Selecionar uma música retoma a reprodução mesmo se estava pausada. Não substitui a playlist por um URI avulso.
+
+Rodapé: temperatura ambiente e umidade do local já configurado no helper do painel, mais percentual e estado de carga lidos de `/sys/class/power_supply/battery/`. Indicadores atualizados a cada 30 segundos; consulta meteorológica reutiliza o cache por 15 minutos. Valores ausentes aparecem como travessão. A temperatura exibida é do clima, não do processador ou bateria. A central depende também do helper existente `gtelwifi-painel-data`.
+
+Validação no tablet: escolha da segunda entrada por clique X11 iniciou essa faixa e manteve as seguintes na ordem; indicadores reais renderizados em captura 1280×800. Testes isolados conferiram avanço do prefixo da fila sem substituir contexto e rejeição de UID obsoleto sem enviar comandos. Verificações de áudio anteriores continuam passando.
+
+Referências oficiais: [fila JSON e controles CLI](https://developer.spotify.com/documentation/soloist/reference/soloist-ctl), [comandos disponíveis e entradas da fila](https://developer.spotify.com/documentation/soloist/reference/websocket-api).

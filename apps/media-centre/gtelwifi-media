@@ -162,6 +162,73 @@ def stop_headless():
             pass
 
 
+def spotify_queue():
+    if not spotify_running():
+        return []
+    data = json.loads(run([CTL, 'queue', '15', '--json'], 4))
+    items = []
+    for entry in data.get('upcoming', [])[:15]:
+        item = entry.get('item') or {}
+        deco = item.get('decorations') or {}
+        items.append({'uid': entry.get('uid') or item.get('uri', ''),
+                      'uri': item.get('uri', ''),
+                      'title': (deco.get('identity') or {}).get('name') or 'Spotify',
+                      'artist': ', '.join(c.get('entity', {}).get('decorations', {}).get('identity', {}).get('name', '') for c in deco.get('creators', []))})
+    return items
+
+
+def choose_queued(uid):
+    items = spotify_queue()
+    index = next((i for i, item in enumerate(items) if item['uid'] == uid), None)
+    if index is None:
+        raise ValueError('A fila mudou. Atualize e escolha a música novamente.')
+    # Soloist has no jump-to-UID command. Consume entries in order using next;
+    # verify every transition so a concurrently changed queue is never guessed.
+    deadline = time.monotonic() + 30
+    pause_other('spotify')
+    for entry in items[:index + 1]:
+        current = spotify_queue()
+        if not current or current[0]['uid'] != entry['uid']:
+            raise RuntimeError('A fila mudou durante a seleção. Atualize e tente novamente.')
+        run([CTL, 'next'], 4)
+        while True:
+            updated = spotify_queue()
+            if not updated or updated[0]['uid'] != entry['uid']:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Spotify não confirmou a mudança. Atualize a fila.')
+            time.sleep(.15)
+    run([CTL, 'play'], 4)
+    return {'message': 'Música selecionada na fila.', 'queue': spotify_queue()}
+
+
+def environment_state():
+    cache = HOME / '.cache/gtelwifi'
+    weather = cache / 'painel-weather'
+    try:
+        stale = time.time() - weather.stat().st_mtime > 900
+    except OSError:
+        stale = True
+    if stale:
+        with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):
+            run([HOME / '.local/bin/gtelwifi-painel-data', 'weather'], 18)
+    def read(path):
+        try:
+            return path.read_text().strip()
+        except OSError:
+            return ''
+    def number(value, low, high):
+        try:
+            result = int(value)
+            return result if low <= result <= high else None
+        except (ValueError, TypeError):
+            return None
+    return {'temperature': number(read(weather).split('|')[0], -90, 60),
+            'humidity': number(read(cache / 'painel-humidity'), 0, 100),
+            'battery': number(read(Path('/sys/class/power_supply/battery/capacity')), 0, 100),
+            'charging': read(Path('/sys/class/power_supply/battery/status')) in ('Charging', 'Full')}
+
+
 AUDIO = HOME / '.local/bin/gtelwifi-audio-control.sh'
 AUDIO_CACHE = HOME / '.cache/gtelwifi'
 
@@ -256,6 +323,12 @@ def main(action, payload):
     source = payload.get('source', 'radio')
     if source not in ('radio', 'spotify'):
         raise ValueError('Fonte inválida')
+    if action == 'queue':
+        return {'queue': spotify_queue()}
+    if action == 'queue-select':
+        return choose_queued(str(payload.get('uid', '')))
+    if action == 'environment':
+        return environment_state()
     if action == 'audio-status':
         return audio_state()
     if action == 'volume':
@@ -380,7 +453,7 @@ if __name__ == '__main__':
         action = sys.argv[1] if len(sys.argv) > 1 else 'status'
         payload = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
         with (CACHE / 'command.lock').open('w') as lock:
-            if action not in ('status', 'audio-status'):
+            if action not in ('status', 'audio-status', 'queue', 'environment'):
                 fcntl.flock(lock, fcntl.LOCK_EX)
             result = main(action, payload)
         print(json.dumps(dict(ok=True, **result), ensure_ascii=False))
