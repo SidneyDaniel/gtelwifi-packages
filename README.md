@@ -4,6 +4,12 @@ Receitas e automação de build para o Galaxy Tab E 9.6 Wi-Fi, arquitetura `armv
 
 Este repositório publica apenas código e documentação técnica revisados. Não contém EFS, firmware proprietário, credenciais, transcrições ou imagens pessoais do tablet.
 
+## Instalar em outro SM-T560
+
+**Experimental:** receitas e fontes são públicas; a interface completa ainda depende de helpers e configurações locais não empacotados. Não há imagem pronta para flash nem instalação completa validada em uma base limpa. Veja [reprodução e dependências pendentes](docs/REPRODUCIBILITY.md) antes de tentar instalar.
+
+A [central de mídia ESCUTA](apps/media-centre/README.md) está versionada separadamente. A URL de pacotes abaixo fornece os pacotes publicados; ela não instala sozinha toda a personalização do tablet.
+
 ## Atualizar o tablet
 
 O repositório precisa primeiro ter pacotes e índice assinados publicados e sua chave pública instalada no dispositivo. Veja [atualização](docs/UPDATES.md).
