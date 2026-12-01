@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+unset TZ
+export QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software QT_SCALE_FACTOR=0.5
+export DISPLAY="${DISPLAY:-:0}"
+mkdir -p "$HOME/.cache/gtelwifi-media"
+exec 9>"$HOME/.cache/gtelwifi-media/window.lock"
+if ! flock -n 9; then
+    /usr/sbin/xdotool search --name '^Central de m' windowactivate >/dev/null 2>&1 || true
+    exit 0
+fi
+/usr/bin/quickshell --path "$HOME/.config/gtelwifi-media/media.qml" &
+ui_pid=$!
+trap 'kill "$ui_pid" 2>/dev/null || true' HUP INT TERM
+attempt=0
+while [ "$attempt" -lt 40 ] && kill -0 "$ui_pid" 2>/dev/null; do
+    win=$(/usr/sbin/xdotool search --name '^Central de m' 2>/dev/null | head -1 || true)
+    if [ -n "$win" ]; then
+        /usr/sbin/xdotool windowactivate "$win" >/dev/null 2>&1 || true
+        # This SXMO DWM implements fake fullscreen (state only, no geometry).
+        # Float only this newly-created, focused window and fill the display.
+        if [ "$(/usr/sbin/xdotool getwindowfocus)" = "$win" ]; then
+            /usr/sbin/xdotool key --clearmodifiers Super+f
+            /usr/sbin/xdotool windowsize "$win" 1280 800 windowmove "$win" 0 0 windowraise "$win"
+        fi
+        break
+    fi
+    attempt=$((attempt + 1))
+    sleep 0.15
+done
+wait "$ui_pid"

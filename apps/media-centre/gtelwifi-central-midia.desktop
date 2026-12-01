@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Central de mídia
+Comment=Rádios favoritas, Cliamp e Spotify
+Exec=/home/user/.local/bin/gtelwifi-central-midia
+Icon=multimedia-player
+Terminal=false
+Categories=AudioVideo;Audio;Player;

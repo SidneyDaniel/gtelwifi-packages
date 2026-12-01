@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Bounded JSON interface for the tablet media centre. Never uses shell evaluation."""
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+import tomllib
+from urllib.parse import urlparse
+
+HOME = Path.home()
+CACHE = HOME / '.cache/gtelwifi-media'
+CACHE.mkdir(parents=True, exist_ok=True)
+CTL = HOME / '.local/bin/gtelwifi-soloist-ctl'
+CLI = '/usr/bin/cliamp'
+SOCK = HOME / '.config/cliamp/cliamp.sock'
+
+
+def run(args, timeout=6):
+    r = subprocess.run(list(map(str, args)), capture_output=True, text=True, timeout=timeout)
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout or 'Comando indisponível').strip()[-240:])
+    return r.stdout.strip()
+
+
+def request(method, **fields):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(2)
+        s.connect(str(SOCK))
+        s.sendall((json.dumps(dict(version=2, id='media-centre', method=method, **fields)) + '\n').encode())
+        with s.makefile('rb') as f:
+            reply = json.loads(f.readline(1024 * 1024))
+    if not reply.get('ok'):
+        raise RuntimeError(str(reply.get('error', 'Cliamp indisponível')))
+    return reply
+
+
+def snapshot():
+    try:
+        return request('state.get')['snapshot']
+    except (OSError, ValueError, KeyError, RuntimeError):
+        return None
+
+
+def operation(name, params=None):
+    result = request('operation.submit', operation=name, params=params or {})
+    deadline = time.monotonic() + 24
+    job = result.get('job', {})
+    while job.get('state') in ('queued', 'running'):
+        if time.monotonic() > deadline:
+            raise RuntimeError('A operação ainda está em andamento. Aguarde e atualize a lista.')
+        time.sleep(.12)
+        result = request('job.get', job_id=job['id'])
+        job = result.get('job', {})
+    if job.get('state') != 'succeeded':
+        raise RuntimeError(str(job.get('error') or 'A operação não pôde ser concluída'))
+    return job.get('result', {})
+
+
+def spotify_running():
+    try:
+        return run(['/usr/local/bin/spotclient', 'state'], 2) == 'running'
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+
+
+def pause_other(source):
+    with contextlib.suppress(Exception):
+        if source == 'radio' and spotify_running():
+            run([CTL, 'pause'], 3)
+        elif source == 'spotify' and snapshot():
+            operation('pause')
+
+
+def ensure_radio():
+    if snapshot():
+        return
+    env = os.environ.copy()
+    selected = HOME / 'cliamp-alsa-selected.conf'
+    env['ALSA_CONFIG_PATH'] = str(selected if selected.is_file() else HOME / 'cliamp-alsa.conf')
+    with (CACHE / 'cliamp.log').open('ab') as log:
+        subprocess.Popen([CLI, '--daemon', '--provider', 'radio', '--sample-rate', '44100',
+                          '--buffer-ms', '100', '--low-power', '--no-auto-play'],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                         env=env, start_new_session=True)
+    for _ in range(80):
+        if snapshot():
+            return
+        time.sleep(.1)
+    raise RuntimeError('Rádio indisponível. Se a caixa estiver desconectada, toque em “Usar alto-falante”.')
+
+
+def local_favorites():
+    try:
+        data = tomllib.loads((HOME / '.config/cliamp/radio_favorites.toml').read_text())
+        return [{'id': 'f:' + s['url'], 'title': s.get('name', 'Rádio'), 'path': s['url'], 'favorite': True}
+                for s in data.get('station', []) if s.get('url')]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def centre_favorites():
+    try:
+        return json.loads((HOME / '.config/gtelwifi-media/favorites.json').read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def favorites():
+    items = local_favorites()
+    seen = {f['path'] for f in items}
+    return items + [f for f in centre_favorites() if f.get('path') not in seen]
+
+
+def media_state(source):
+    state = snapshot()
+    result = {'radioRunning': state is not None, 'spotifyRunning': spotify_running(),
+              'state': 'stopped', 'title': 'Escolha o que ouvir', 'artist': '', 'cover': '',
+              'position': 0, 'duration': 0, 'path': '', 'source': source}
+    if source == 'radio' and state:
+        track = state.get('track') or state.get('logical_track') or {}
+        result.update(state=state.get('state', 'stopped'), title=track.get('title') or track.get('station') or 'Cliamp',
+                      artist=track.get('artist') or track.get('station') or 'Rádio ao vivo',
+                      cover=track.get('album_art_url', ''), path=track.get('path', ''),
+                      position=state.get('position', 0), duration=state.get('duration', 0))
+    elif source == 'spotify' and result['spotifyRunning']:
+        try:
+            data = json.loads(run([CTL, 'now', '--json'], 3))
+            item = data.get('item') or {}
+            deco = item.get('decorations') or {}
+            covers = (deco.get('visual_identity') or {}).get('cover') or []
+            cover = next((c.get('url', '') for c in covers if c.get('size') == 'default'), '')
+            if not cover and covers:
+                cover = covers[0].get('url', '')
+            result.update(state=data.get('status', 'stopped'),
+                          title=(deco.get('identity') or {}).get('name') or 'Spotify Connect',
+                          artist=', '.join((c.get('entity', {}).get('decorations', {}).get('identity', {}).get('name', '') for c in deco.get('creators', []))),
+                          cover=cover if re.fullmatch(r'https://i\.scdn\.co/image/[A-Za-z0-9]+', cover) else '')
+        except (RuntimeError, subprocess.TimeoutExpired, ValueError):
+            result['title'] = 'Selecione “Tablet Spotify” no celular'
+    return result
+
+
+def stop_headless():
+    # Close only this user's cliamp daemons. Leave interactive terminals intact.
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            args = (proc / 'cmdline').read_bytes().split(b'\0')
+            if args and args[0] == b'/usr/bin/cliamp' and b'--daemon' in args:
+                os.kill(int(proc.name), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+
+
+def main(action, payload):
+    source = payload.get('source', 'radio')
+    if source not in ('radio', 'spotify'):
+        raise ValueError('Fonte inválida')
+    if action == 'status':
+        return media_state(source)
+    if action == 'favorites':
+        return {'items': favorites()}
+    if action == 'start':
+        if source == 'radio':
+            ensure_radio()
+        else:
+            pause_other(source)
+            run(['/usr/local/bin/spotclient', 'panel-start'])
+        return {'message': 'Rádio pronta' if source == 'radio' else 'Spotify iniciando. Selecione Tablet Spotify no seu aplicativo.'}
+    if action == 'power-off':
+        if source == 'spotify':
+            run(['/usr/local/bin/spotclient', 'stop'])
+        else:
+            if snapshot():
+                operation('stop')
+            stop_headless()
+        return {'message': 'Reprodução desligada'}
+    if action == 'speaker':
+        if snapshot():
+            operation('pause')
+        stop_headless()
+        time.sleep(.3)
+        run([HOME / '.local/bin/gtelwifi-audio-control.sh', 'select', 'tablet'], 15)
+        return {'message': 'Alto-falante selecionado. Ligue a rádio ou reinicie o Spotify para usar a nova saída.'}
+    if source == 'spotify':
+        if not spotify_running():
+            raise RuntimeError('Ligue o Spotify primeiro e conecte pelo seu aplicativo.')
+        if action == 'play-link':
+            value = str(payload.get('uri', '')).strip()
+            if value.startswith('https://open.spotify.com/'):
+                parts = urlparse(value).path.strip('/').split('/')
+                if len(parts) >= 2:
+                    value = 'spotify:' + ':'.join(parts[-2:])
+            if not re.fullmatch(r'spotify:(track|album|playlist):[A-Za-z0-9]{22}', value):
+                raise ValueError('Use um link ou URI de faixa, álbum ou playlist do Spotify.')
+            pause_other('spotify')
+            run([CTL, 'play', value])
+        elif action in ('toggle', 'next', 'prev'):
+            command = action
+            if action == 'toggle':
+                command = 'pause' if media_state(source)['state'] == 'playing' else 'play'
+            if command != 'pause':
+                pause_other('spotify')
+            run([CTL, command])
+        else:
+            raise ValueError('Ação indisponível')
+        return {'message': 'Comando enviado ao Spotify'}
+    ensure_radio()
+    if action == 'search':
+        query = str(payload.get('query', '')).strip()[:120]
+        if len(query) < 2:
+            raise ValueError('Digite pelo menos duas letras.')
+        data = operation('provider.search', {'provider': 'radio', 'query': query, 'limit': 30})
+        paths = {f['path'] for f in favorites()}
+        return {'items': [dict(t, id='s:' + str(i), favorite=t.get('path') in paths)
+                          for i, t in enumerate(data.get('tracks', []))]}
+    if action == 'favorite':
+        item = dict(payload['item'])
+        path = str(item.get('path', ''))
+        if urlparse(path).scheme not in ('http', 'https'):
+            raise ValueError('Endereço de rádio inválido')
+        saved = centre_favorites()
+        if any(f.get('path') == path for f in saved):
+            saved = [f for f in saved if f.get('path') != path]
+        elif any(f['path'] == path for f in local_favorites()):
+            operation('provider.favorite', {'provider': 'radio', 'playlist': 'f:' + path})
+        else:
+            item.update(id='m:' + path, favorite=True, stream=True, realtime=True)
+            saved.append(item)
+        target = HOME / '.config/gtelwifi-media/favorites.json'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_suffix('.json.tmp')
+        temp.write_text(json.dumps(saved, ensure_ascii=False))
+        temp.replace(target)
+        return {'items': favorites(), 'message': 'Favoritos atualizados'}
+    if action == 'station':
+        item = payload['item']
+        path = str(item.get('path', ''))
+        if urlparse(path).scheme not in ('http', 'https'):
+            raise ValueError('Endereço de rádio inválido')
+        pause_other('radio')
+        if str(item.get('id', '')).startswith('f:'):
+            operation('provider.load', {'provider': 'radio', 'playlist': item['id']})
+        else:
+            operation('track.play', {'track': {k: v for k, v in item.items() if k not in ('id', 'favorite')}})
+    elif action in ('next', 'prev'):
+        items = favorites()
+        if items:
+            current = media_state('radio')['path']
+            index = next((i for i, t in enumerate(items) if t['path'] == current), -1)
+            target = items[(index + (1 if action == 'next' else -1)) % len(items)]
+            pause_other('radio')
+            if target['id'].startswith('f:'):
+                operation('provider.load', {'provider': 'radio', 'playlist': target['id']})
+            else:
+                operation('track.play', {'track': {k: v for k, v in target.items() if k not in ('id', 'favorite')}})
+        else:
+            operation(action)
+    elif action == 'toggle':
+        if media_state(source)['state'] != 'playing':
+            pause_other('radio')
+        operation('toggle')
+    else:
+        raise ValueError('Ação inválida')
+    return {'message': 'Reprodução atualizada'}
+
+
+if __name__ == '__main__':
+    try:
+        action = sys.argv[1] if len(sys.argv) > 1 else 'status'
+        payload = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+        with (CACHE / 'command.lock').open('w') as lock:
+            if action != 'status':
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            result = main(action, payload)
+        print(json.dumps(dict(ok=True, **result), ensure_ascii=False))
+    except Exception as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)[:350]}, ensure_ascii=False))
+        sys.exit(1)
