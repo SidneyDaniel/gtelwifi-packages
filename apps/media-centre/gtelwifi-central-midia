@@ -4,6 +4,7 @@ unset TZ
 export QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software QT_SCALE_FACTOR=0.5
 export DISPLAY="${DISPLAY:-:0}"
 mkdir -p "$HOME/.cache/gtelwifi-media"
+exec </dev/null >>"$HOME/.cache/gtelwifi-media/ui.log" 2>&1
 exec 9>"$HOME/.cache/gtelwifi-media/window.lock"
 if ! flock -n 9; then
     /usr/sbin/xdotool search --name '^Central de m' windowactivate >/dev/null 2>&1 || true
