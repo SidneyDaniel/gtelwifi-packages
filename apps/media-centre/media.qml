@@ -20,6 +20,10 @@ FloatingWindow {
     property string message: "Suas músicas, em um só lugar."
     property bool errorMessage: false
     property string pendingAction: ""
+    property var audio: ({volume: 0, output: "tablet", outputs: []})
+    property bool audioOpen: false
+    property int asciiFrame: 0
+    readonly property var asciiFrames: ["..:|:..:||:..", ".:|||:..:|:..", ":||:.:|||:...", "||:..:|:.:||:", ":|:.:|||:..:|", ".:||:..:|||:."]
     property bool firstSnapshot: true
     readonly property bool busy: action.running
     readonly property bool powered: source === "radio" ? playback.radioRunning : playback.spotifyRunning
@@ -65,6 +69,20 @@ FloatingWindow {
         return /^https?:\/\//.test(url || "") || /^file:\/\//.test(url || "") ? url : ""
     }
 
+    function refreshAudio() {
+        if (!audioProcess.running && !busy) audioProcess.running = true
+    }
+    Process {
+        id: audioProcess
+        command: [window.helper, "audio-status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try { const data = JSON.parse(text); if (data.ok) window.audio = data } catch (e) { }
+            }
+        }
+    }
+    Timer { interval: 12000; running: window.visible; repeat: true; onTriggered: window.refreshAudio() }
+    Timer { interval: 160; running: window.visible && window.playing; repeat: true; onTriggered: window.asciiFrame = (window.asciiFrame + 1) % window.asciiFrames.length }
     Process {
         id: stateProcess
         stdout: StdioCollector {
@@ -102,6 +120,7 @@ FloatingWindow {
             onStreamFinished: {
                 try {
                     const data = JSON.parse(text)
+                    if (data.ok && data.outputs) window.audio = data
                     window.errorMessage = !data.ok
                     window.message = data.ok ? (data.message || "Pronto") : data.error
                     if (data.ok && window.pendingAction === "search") {
@@ -129,215 +148,241 @@ FloatingWindow {
     Timer { interval: 2500; repeat: true; running: window.visible; onTriggered: window.refresh() }
     Timer { id: updateAfterAction; interval: 600; onTriggered: window.refresh() }
     Timer { id: favoritesAfterAction; interval: 900; onTriggered: window.loadFavorites() }
-    Component.onCompleted: { refresh(); loadFavorites() }
+    Component.onCompleted: { refresh(); loadFavorites(); refreshAudio() }
 
     Item {
         anchors.fill: parent
         focus: true
-        Rectangle { anchors.fill: parent; color: "#19151f" }
-        Keys.onEscapePressed: { if (window.keyboardOpen) window.keyboardOpen = false; else Qt.quit() }
-        Image {
+        Keys.onEscapePressed: { if (window.keyboardOpen) window.keyboardOpen = false; else if (window.audioOpen) window.audioOpen = false; else Qt.quit() }
+        Rectangle { anchors.fill: parent; color: "#17151c" }
+        CoverImage {
             anchors.fill: parent
-            source: window.safeCover(window.playback.cover)
+            coverUrl: window.playback.cover || ""
             fillMode: Image.PreserveAspectCrop
-            sourceSize: Qt.size(96, 96)
-            smooth: true
-            asynchronous: true
-            opacity: 0.72
-            cache: true
+            opacity: 0.36
         }
-        Rectangle { anchors.fill: parent; color: "#7019151f" }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0; color: "#3019151f" }
-                GradientStop { position: 1; color: "#b019151f" }
+                GradientStop { position: 0; color: "#d917151c" }
+                GradientStop { position: 0.55; color: "#c917151c" }
+                GradientStop { position: 1; color: "#f217151c" }
             }
         }
-        Rectangle {
-            id: rail
-            width: 164
-            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 20 }
-            color: "#d9231e2b"
-            radius: 26
-            border.color: "#514257"
-            Column {
-                anchors { top: parent.top; left: parent.left; right: parent.right; margins: 14 }
-                spacing: 14
-                Text { text: "OUVIR"; color: "#d4edaa"; font.pixelSize: 21; font.bold: true; height: 70; verticalAlignment: Text.AlignVCenter; anchors.horizontalCenter: parent.horizontalCenter }
-                MediaButton { width: parent.width; height: 82; label: "Rádio"; selected: window.source === "radio"; enabled: !window.busy; onClicked: window.selectSource("radio") }
-                MediaButton { width: parent.width; height: 82; label: "Spotify"; selected: window.source === "spotify"; enabled: !window.busy; onClicked: window.selectSource("spotify") }
+        // Static outlines add depth without a continuously rendering visualizer.
+        Rectangle { x: -210; y: 160; width: 770; height: width; radius: width / 2; color: "transparent"; border.color: "#166e617e"; border.width: 1 }
+        Rectangle { x: -140; y: 230; width: 630; height: width; radius: width / 2; color: "transparent"; border.color: "#166e617e"; border.width: 1 }
+
+        Item {
+            id: header
+            anchors { top: parent.top; left: parent.left; right: parent.right; margins: 30 }
+            height: 66
+            Row {
+                spacing: 13
+                Rectangle {
+                    width: 52; height: 52; radius: 19; color: "#dcc5f5"
+                    Text { anchors.centerIn: parent; text: "♪"; color: "#30213f"; font.pixelSize: 32 }
+                }
+                Column {
+                    spacing: 3
+                    Text { text: "ESCUTA"; color: "#faf1ff"; font.pixelSize: 26; font.bold: true; font.letterSpacing: 5 }
+                    Text { text: "SUA CENTRAL DE MÍDIA"; color: "#b6a7c3"; font.pixelSize: 10; font.letterSpacing: 2 }
+                }
             }
-            Column {
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 14 }
-                spacing: 12
-                MediaButton { width: parent.width; height: 68; label: "Alto-falante"; textSize: 13; enabled: !window.busy; onClicked: window.dispatch("speaker") }
-                MediaButton { width: parent.width; label: "Fechar"; onClicked: Qt.quit() }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 282; height: 58; radius: 29; color: "#d72d2736"
+                Row {
+                    anchors.centerIn: parent; spacing: 6
+                    MediaButton { width: 132; height: 46; label: "◉  Rádio"; selected: window.source === "radio"; enabled: !window.busy; onClicked: window.selectSource("radio") }
+                    MediaButton { width: 132; height: 46; label: "♫  Spotify"; selected: window.source === "spotify"; enabled: !window.busy; onClicked: window.selectSource("spotify") }
+                }
+            }
+            Row {
+                anchors.right: parent.right; spacing: 10
+                MediaButton { width: 154; height: 52; label: window.busy ? "Aguarde…" : window.powered ? "Desligar" : "Ligar"; primary: !window.powered; enabled: !window.busy; onClicked: window.dispatch(window.powered ? "power-off" : "start") }
+                MediaButton { width: 52; height: 52; label: "×"; textSize: 28; onClicked: Qt.quit() }
             }
         }
         Item {
-            id: content
-            anchors { left: rail.right; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: 28; rightMargin: 28; topMargin: 32; bottomMargin: 24 }
-            Row {
-                id: header
-                width: parent.width
-                height: 78
-                Column {
-                    width: parent.width - 190
-                    spacing: 7
-                    Text { text: "CENTRAL DE MÍDIA"; font.pixelSize: 13; font.letterSpacing: 3; color: "#c2b3ca" }
-                    Text { text: window.source === "radio" ? "O mundo na sua frequência." : "Sua trilha, seu momento."; color: "#fff5ff"; font.pixelSize: 27; font.weight: Font.Medium }
-                }
-                MediaButton {
-                    width: 184
-                    height: 56
-                    label: window.busy ? "Aguarde…" : window.powered ? "Desligar" : "Ligar " + (window.source === "radio" ? "rádio" : "Spotify")
-                    primary: !window.powered
-                    enabled: !window.busy
-                    onClicked: window.dispatch(window.powered ? "power-off" : "start")
-                }
+            id: playerCard
+            anchors { left: parent.left; right: browse.left; top: header.bottom; bottom: footer.top; leftMargin: 30; rightMargin: 30; topMargin: 8; bottomMargin: 14 }
+            Rectangle {
+                id: coverFrame
+                anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 8 }
+                width: 322; height: 322; radius: 30; color: "#5e4b65"
+                rotation: -3
             }
             Rectangle {
-                id: playerCard
-                anchors { top: header.bottom; left: parent.left; bottom: statusBar.top; bottomMargin: 18 }
-                width: Math.min(400, parent.width * 0.40)
-                radius: 26
-                color: "#c82a2331"
-                border.color: "#695575"
-                Column {
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22 }
-                    spacing: 10
-                    Rectangle {
-                        width: Math.min(parent.width, 230)
-                        height: width
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        radius: 24
-                        color: "#403147"
-                        Image {
-                            id: album
-                            anchors.fill: parent
-                            anchors.margins: 7
-                            source: window.safeCover(window.playback.cover)
-                            sourceSize: Qt.size(340,340)
-                            asynchronous: true
-                            fillMode: Image.PreserveAspectCrop
-                            cache: true
-                        }
-                        Text { anchors.centerIn: parent; text: window.source === "radio" ? "FM" : "♪"; font.pixelSize: 76; color: "#d4edaa"; visible: !album.source.toString() || album.status === Image.Error }
-                        Rectangle { width: 72; height: 28; radius: 14; anchors { bottom: parent.bottom; right: parent.right; margins: 15 } color: "#d4edaa"; visible: window.playing && window.source === "radio"; Text { anchors.centerIn: parent; text: "AO VIVO"; font.pixelSize: 10; color: "#1b2814"; font.bold: true } }
-                    }
-                    Text { text: window.playback.title || "Escolha o que ouvir"; width: parent.width; height: 56; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; color: "#fff5ff"; font.pixelSize: 24; font.weight: Font.Medium }
-                    Text { text: window.playback.artist || (window.source === "radio" ? "Cliamp · rádios online" : "Spotify Connect"); width: parent.width; elide: Text.ElideRight; color: "#c8b9d0"; font.pixelSize: 15 }
-                    Text { text: window.playing ? "REPRODUZINDO" : window.playback.state === "paused" ? "PAUSADO" : "PRONTO PARA OUVIR"; color: window.playing ? "#d4edaa" : "#b7a6bf"; font.pixelSize: 11; font.letterSpacing: 1.5; height: 18 }
-                    Row {
-                        spacing: 10
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        MediaButton { width: 70; height: 65; label: "|‹"; textSize: 30; enabled: window.powered && !window.busy; onClicked: window.dispatch("prev") }
-                        MediaButton { width: 104; height: 65; label: window.playing ? "Ⅱ" : "▶"; textSize: 30; primary: true; enabled: window.powered && !window.busy; onClicked: window.dispatch("toggle") }
-                        MediaButton { width: 70; height: 65; label: "›|"; textSize: 30; enabled: window.powered && !window.busy; onClicked: window.dispatch("next") }
-                    }
-                    Text { text: window.source === "radio" ? "Anterior e próxima percorrem seus favoritos." : "Conecte pelo Spotify ou abra um link ao lado."; width: parent.width; color: "#a998b3"; font.pixelSize: 12; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter }
+                anchors.centerIn: coverFrame
+                width: 322; height: 322; radius: 28; color: "#342c3e"
+                CoverImage {
+                    id: album
+                    anchors { fill: parent; margins: 8 }
+                    coverUrl: window.playback.cover || ""
+                    fillMode: Image.PreserveAspectCrop
+                }
+                Text { anchors.centerIn: parent; visible: !album.source.toString() || album.status === Image.Error; text: window.source === "radio" ? "FM" : "♪"; font.pixelSize: 90; font.bold: true; color: "#dcc5f5" }
+                Rectangle {
+                    anchors { bottom: parent.bottom; right: parent.right; margins: 18 }
+                    width: 94; height: 32; radius: 16; color: "#dcc5f5"
+                    Text { anchors.centerIn: parent; text: window.source === "radio" ? "RÁDIO / LIVE" : "SPOTIFY"; color: "#30213f"; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1 }
                 }
             }
+            Column {
+                anchors { top: coverFrame.bottom; topMargin: 25; left: parent.left; right: parent.right }
+                spacing: 9
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                    Rectangle { width: 6; height: 6; radius: 3; color: window.playing ? "#dcc5f5" : "#83758d"; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: window.playing ? "TOCANDO AGORA" : window.playback.state === "paused" ? "EM PAUSA" : "PRONTO PARA OUVIR"; color: "#dcc5f5"; font.pixelSize: 10; font.letterSpacing: 2 }
+                }
+                Text { text: window.playback.title || "Escolha o que ouvir"; width: parent.width; height: 47; font.pixelSize: 32; font.weight: Font.DemiBold; color: "#faf1ff"; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                Text { text: window.playback.artist || (window.source === "radio" ? "Cliamp · rádios online" : "Spotify Connect"); width: parent.width; color: "#bfb0ca"; font.pixelSize: 17; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter; spacing: 14; height: 82
+                    MediaButton { anchors.verticalCenter: parent.verticalCenter; width: 66; height: 58; label: "|‹"; textSize: 29; enabled: window.powered && !window.busy; onClicked: window.dispatch("prev") }
+                    MediaButton { anchors.verticalCenter: parent.verticalCenter; width: 120; height: 72; radius: 28; primary: true; label: window.playing ? "Ⅱ" : "▶"; textSize: 32; enabled: window.powered && !window.busy; onClicked: window.dispatch("toggle") }
+                    MediaButton { anchors.verticalCenter: parent.verticalCenter; width: 66; height: 58; label: "›|"; textSize: 29; enabled: window.powered && !window.busy; onClicked: window.dispatch("next") }
+                }
+                Text { text: window.source === "radio" ? "Suas favoritas, uma frequência de cada vez." : "O som vem de lá. O controle fica aqui."; width: parent.width; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 12; color: "#9788a3" }
+            }
+        }
+        Text {
+            anchors { horizontalCenter: playerCard.horizontalCenter; bottom: playerCard.bottom; bottomMargin: 2 }
+            text: window.playing ? window.asciiFrames[window.asciiFrame] : "..: PAUSA :.."
+            font.family: "monospace"; font.pixelSize: 13; font.letterSpacing: 3
+            color: "#b79acb"
+        }
+        Rectangle {
+            id: browse
+            anchors { top: header.bottom; right: parent.right; bottom: footer.top; topMargin: 8; rightMargin: 30; bottomMargin: 14 }
+            width: 450; radius: 32; color: "#dd292330"; border.color: "#4b3e55"
             Item {
-                id: browse
-                anchors { left: playerCard.right; top: header.bottom; right: parent.right; bottom: statusBar.top; leftMargin: 24; bottomMargin: 18 }
+                anchors { fill: parent; margins: 24 }
+                Text { id: browseTitle; text: window.source === "radio" ? "Encontre sua frequência." : "Continue no seu ritmo."; color: "#faf1ff"; font.pixelSize: 23; font.weight: Font.DemiBold }
                 Row {
                     id: searchRow
-                    width: parent.width
-                    height: 58
-                    spacing: 10
+                    anchors { top: browseTitle.bottom; topMargin: 22 }
+                    width: parent.width; height: 56; spacing: 8
                     Rectangle {
-                        width: parent.width - 112
-                        height: parent.height
-                        radius: 17
-                        color: "#da312a3b"
-                        border.color: search.activeFocus ? "#d4edaa" : "#695575"
+                        width: parent.width - 92; height: parent.height; radius: 20; color: "#211c28"
+                        border.color: search.activeFocus ? "#dcc5f5" : "#51445d"
                         TextInput {
                             id: search
                             anchors { fill: parent; margins: 15 }
-                            color: "#fff5ff"
-                            font.pixelSize: 16
-                            verticalAlignment: TextInput.AlignVCenter
-                            clip: true
-                            selectByMouse: true
-                            maximumLength: 200
+                            color: "#faf1ff"; font.pixelSize: 14
+                            verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true; maximumLength: 200
                             onAccepted: window.submitSearch()
                             onActiveFocusChanged: if (activeFocus) window.keyboardOpen = true
                         }
-                        Text { anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 15 } text: window.source === "radio" ? "Buscar nome, estilo ou país…" : "Link ou URI do Spotify…"; color: "#a998b3"; visible: !search.text && !search.activeFocus; font.pixelSize: 15 }
+                        Text { anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 15 } text: window.source === "radio" ? "Nome, estilo ou país…" : "Link do Spotify…"; color: "#a395af"; visible: !search.text && !search.activeFocus; font.pixelSize: 14 }
                         MouseArea { anchors.fill: parent; visible: !search.activeFocus; onClicked: { search.forceActiveFocus(); window.keyboardOpen = true } }
                     }
-                    MediaButton { width: 102; height: parent.height; label: window.source === "radio" ? "Buscar" : "Tocar"; primary: true; enabled: !window.busy && search.text.trim().length >= 2; onClicked: window.submitSearch() }
+                    MediaButton { width: 84; height: parent.height; label: window.source === "radio" ? "Buscar" : "Tocar"; textSize: 14; primary: true; enabled: !window.busy && search.text.trim().length >= 2; onClicked: window.submitSearch() }
                 }
                 Row {
                     id: sections
-                    anchors { top: searchRow.bottom; topMargin: 18; left: parent.left }
-                    height: 42
-                    spacing: 10
-                    MediaButton { width: 138; height: 42; label: "Favoritas"; visible: window.source === "radio"; selected: !window.searching; enabled: !window.busy; onClicked: { window.searching = false; window.loadFavorites() } }
-                    Text { text: window.source === "radio" ? (window.searching ? "RESULTADOS" : window.favoriteItems.length + " ESTAÇÕES SALVAS") : "SPOTIFY CONNECT"; color: "#c2b3ca"; font.pixelSize: 12; font.letterSpacing: 1; height: parent.height; verticalAlignment: Text.AlignVCenter }
+                    anchors { top: searchRow.bottom; topMargin: 22 }
+                    height: 38; spacing: 12
+                    MediaButton { width: 110; height: 38; label: "Favoritas"; textSize: 13; visible: window.source === "radio"; selected: !window.searching; enabled: !window.busy; onClicked: { window.searching = false; window.loadFavorites() } }
+                    Text { text: window.source === "radio" ? (window.searching ? "RESULTADOS" : window.favoriteItems.length + " SALVAS") : "CONECTE & DÊ O PLAY"; color: "#aa9ab7"; font.pixelSize: 10; font.letterSpacing: 2; height: parent.height; verticalAlignment: Text.AlignVCenter }
                 }
                 ListView {
                     id: stations
-                    anchors { top: sections.bottom; topMargin: 12; bottom: parent.bottom; left: parent.left; right: parent.right }
-                    visible: window.source === "radio"
-                    clip: true
-                    spacing: 10
-                    model: window.shownItems
+                    anchors { top: sections.bottom; topMargin: 16; bottom: parent.bottom; left: parent.left; right: parent.right }
+                    visible: window.source === "radio"; clip: true; spacing: 10; model: window.shownItems
                     delegate: Rectangle {
                         required property var modelData
                         required property int index
-                        width: stations.width
-                        height: 84
-                        radius: 18
+                        width: stations.width; height: 88; radius: 22
                         property bool current: modelData.path === window.playback.path
-                        color: current ? "#c54b4053" : "#b82e2736"
-                        border.color: current ? "#d4edaa" : "#57475f"
-                        Text { anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 18 } text: (index + 1).toString().padStart(2, "0"); color: "#c7dca6"; font.pixelSize: 16 }
+                        color: current ? "#554460" : "#352d3e"
+                        border.color: current ? "#dcc5f5" : "transparent"
+                        Text { anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 15 } text: (index + 1).toString().padStart(2, "0"); color: "#c4a8de"; font.pixelSize: 17 }
                         Column {
-                            anchors { left: parent.left; right: star.left; verticalCenter: parent.verticalCenter; leftMargin: 62; rightMargin: 12 }
-                            spacing: 5
-                            Text { text: modelData.title || "Rádio"; color: "#fff5ff"; width: parent.width; font.pixelSize: 16; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight }
-                            Text { text: current ? "TOCANDO AGORA" : modelData.genre || (window.searching ? "Toque para ouvir · estrela para salvar" : "Toque para ouvir"); color: current ? "#d4edaa" : "#b9a7c2"; width: parent.width; elide: Text.ElideRight; font.pixelSize: 11 }
+                            anchors { left: parent.left; right: star.left; verticalCenter: parent.verticalCenter; leftMargin: 50; rightMargin: 8 }
+                            spacing: 6
+                            Text { text: modelData.title || "Rádio"; color: "#faf1ff"; width: parent.width; font.pixelSize: 15; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight }
+                            Text { text: current ? "TOCANDO AGORA" : modelData.genre || "Toque para ouvir"; color: current ? "#dcc5f5" : "#a99ab6"; width: parent.width; elide: Text.ElideRight; font.pixelSize: 10 }
                         }
                         MouseArea { anchors { left: parent.left; right: star.left; top: parent.top; bottom: parent.bottom } enabled: !window.busy; onClicked: { window.keyboardOpen = false; window.dispatch("station", {item: modelData}) } }
-                        MediaButton { id: star; anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 12 } width: 56; height: 56; label: modelData.favorite ? "★" : "☆"; textSize: 26; selected: modelData.favorite; enabled: !window.busy; onClicked: window.dispatch("favorite", {item: modelData, query: search.text}) }
+                        MediaButton { id: star; anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 10 } width: 48; height: 48; label: modelData.favorite ? "★" : "☆"; textSize: 23; selected: modelData.favorite; enabled: !window.busy; onClicked: window.dispatch("favorite", {item: modelData, query: search.text}) }
                     }
-                    Text { anchors.centerIn: parent; width: parent.width - 32; visible: stations.count === 0; text: window.searching ? "Nenhuma estação encontrada." : "Suas favoritas do Cliamp aparecem aqui.\nBusque uma rádio e toque na estrela para salvar."; color: "#c2b3ca"; font.pixelSize: 18; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; lineHeight: 1.5 }
+                    Text { anchors.centerIn: parent; width: parent.width - 24; visible: stations.count === 0; text: window.searching ? "Nenhuma estação encontrada." : "Seu próximo som está por aí.\nBusque uma rádio e salve na estrela."; color: "#bfb0ca"; font.pixelSize: 17; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; lineHeight: 1.5 }
                 }
-                Rectangle {
-                    anchors { top: sections.bottom; topMargin: 12; left: parent.left; right: parent.right; bottom: parent.bottom }
+                Item {
+                    anchors { top: sections.bottom; topMargin: 20; left: parent.left; right: parent.right; bottom: parent.bottom }
                     visible: window.source === "spotify"
-                    radius: 24
-                    color: "#b82e2736"
-                    border.color: "#57475f"
+                    Rectangle {
+                        anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 8 }
+                        width: 126; height: 110; radius: 42; rotation: -8; color: "#dcc5f5"
+                        Text { anchors.centerIn: parent; text: "♫"; font.pixelSize: 65; color: "#382544" }
+                    }
                     Column {
-                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 26 }
-                        spacing: 24
-                        Text { text: "Deixe a música tomar conta."; color: "#d4edaa"; font.pixelSize: 26; wrapMode: Text.Wrap; width: parent.width }
-                        Text { text: "1   Ligue o Spotify pelo botão acima.\n\n2   No celular ou computador, escolha\n     Tablet Spotify em Conectar a um dispositivo.\n\n3   Controle a reprodução por aqui."; color: "#eee2f3"; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 18; lineHeight: 1.25 }
-                        Text { text: "Você também pode colar um link de faixa, álbum ou playlist no campo acima e tocar em Tocar. A capa aparece ao fundo quando o Spotify envia os metadados."; width: parent.width; wrapMode: Text.Wrap; color: "#b9a7c2"; font.pixelSize: 14; lineHeight: 1.4 }
+                        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 144 }
+                        spacing: 18
+                        Text { text: "Do seu celular,\npara o seu espaço."; width: parent.width; color: "#faf1ff"; font.pixelSize: 29; font.weight: Font.DemiBold; lineHeight: 1.1 }
+                        Text { text: "Ligue o Spotify e escolha Tablet Spotify no menu de dispositivos do celular."; width: parent.width; wrapMode: Text.Wrap; color: "#c5b5d1"; font.pixelSize: 15; lineHeight: 1.3 }
+                        Rectangle { width: parent.width; height: 1; color: "#50425b" }
+                        Text { text: "Já tem um link? Cole uma faixa, álbum ou playlist no campo acima."; width: parent.width; wrapMode: Text.Wrap; color: "#a395af"; font.pixelSize: 13; lineHeight: 1.3 }
                     }
                 }
             }
-            Rectangle {
-                id: statusBar
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                height: 54
-                radius: 15
-                color: window.errorMessage ? "#773e4355" : "#802d2635"
-                Text { anchors { fill: parent; margins: 13 } text: window.message; color: window.errorMessage ? "#ffcecb" : "#d0bfd9"; font.pixelSize: 14; wrapMode: Text.Wrap; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; maximumLineCount: 2 }
+        }
+        Item {
+            id: footer
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 30; rightMargin: 30; bottomMargin: 22 }
+            height: 48
+            MediaButton { id: speaker; width: 188; height: 48; label: "Som  ·  " + window.audio.volume + "%  ▴"; selected: window.audioOpen; textSize: 14; onClicked: { window.audioOpen = !window.audioOpen; if (window.audioOpen) window.refreshAudio() } }
+            Text { anchors { left: speaker.right; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 20 } text: window.message; color: window.errorMessage ? "#ffb5b8" : "#aa9ab7"; font.pixelSize: 12; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+        }
+        Rectangle {
+            anchors { left: footer.left; bottom: footer.top; bottomMargin: 12 }
+            width: 440; height: 200 + outputsColumn.height; radius: 28; z: 9
+            color: "#fc292330"; border.color: "#80668f"; visible: window.audioOpen
+            Column {
+                anchors { top: parent.top; left: parent.left; right: parent.right; margins: 22 } spacing: 15
+                Row {
+                    spacing: 12
+                    Text { text: "Seu som"; width: 280; font.pixelSize: 23; font.bold: true; color: "#faf1ff" }
+                    MediaButton { width: 66; height: 32; label: "Fechar"; textSize: 11; onClicked: window.audioOpen = false }
+                }
+                Row {
+                    spacing: 12
+                    MediaButton { width: 60; height: 48; label: "−"; textSize: 25; enabled: !window.busy; onClicked: window.dispatch("volume", {value: Math.max(0, window.audio.volume - 5)}) }
+                    Rectangle {
+                        width: 240; height: 48; color: "transparent"
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 7; radius: 4; color: "#51405e" }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * window.audio.volume / 100; height: 7; radius: 4; color: "#dcc5f5" }
+                        Rectangle { x: (parent.width - width) * window.audio.volume / 100; anchors.verticalCenter: parent.verticalCenter; width: 19; height: 24; radius: 8; color: "#f5e6ff" }
+                        MouseArea {
+                            anchors.fill: parent; enabled: !window.busy
+                            onReleased: function(mouse) { window.dispatch("volume", {value: Math.round(Math.max(0, Math.min(100, mouse.x / width * 100)))}) }
+                        }
+                    }
+                    MediaButton { width: 60; height: 48; label: "+"; textSize: 25; enabled: !window.busy; onClicked: window.dispatch("volume", {value: Math.min(100, window.audio.volume + 5)}) }
+                }
+                Text { text: "SAÍDA DE ÁUDIO  ·  " + window.audio.volume + "%"; color: "#b7a2c7"; font.pixelSize: 11; font.letterSpacing: 1 }
+                Column {
+                    id: outputsColumn; width: parent.width; spacing: 8
+                    Repeater {
+                        model: window.audio.outputs
+                        MediaButton {
+                            required property var modelData
+                            width: outputsColumn.width; height: 48; textSize: 14
+                            label: (window.audio.output === modelData.id ? "●  " : "○  ") + modelData.label
+                            selected: window.audio.output === modelData.id; enabled: !window.busy
+                            onClicked: window.dispatch("output", {output: modelData.id})
+                        }
+                    }
+                }
+                Text { text: window.busy ? "Ajustando o áudio…" : "Caixas Bluetooth conectadas aparecem aqui."; font.pixelSize: 11; color: "#a395af" }
             }
         }
         Rectangle {
-            anchors { left: rail.right; right: parent.right; bottom: parent.bottom; leftMargin: 24; rightMargin: 24; bottomMargin: 12 }
-            height: 286
-            radius: 24
-            color: "#fa29212f"
-            border.color: "#9b80ac"
-            visible: window.keyboardOpen
-            z: 10
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20 }
+            height: 286; radius: 28; color: "#fc292330"; border.color: "#b79acb"; visible: window.keyboardOpen; z: 10
             VirtualKeyboard { anchors { fill: parent; margins: 20; topMargin: 24 } target: search; onSubmit: window.submitSearch() }
             MediaButton { anchors { top: parent.top; right: parent.right; margins: 7 } width: 78; height: 32; label: "Ocultar"; textSize: 12; onClicked: window.keyboardOpen = false }
         }

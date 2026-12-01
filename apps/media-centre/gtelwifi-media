@@ -162,10 +162,110 @@ def stop_headless():
             pass
 
 
+AUDIO = HOME / '.local/bin/gtelwifi-audio-control.sh'
+AUDIO_CACHE = HOME / '.cache/gtelwifi'
+
+
+def audio_state(refresh=True):
+    if refresh:
+        run([AUDIO, 'status'], 20)
+    def cached(name, default=''):
+        try:
+            return (AUDIO_CACHE / name).read_text().strip()
+        except OSError:
+            return default
+    outputs = []
+    for line in cached('audio-devices').splitlines():
+        key, sep, label = line.partition('\t')
+        if sep:
+            outputs.append({'id': key, 'label': label})
+    return {'outputs': outputs, 'output': cached('audio-route', 'tablet'),
+            'volume': max(0, min(100, int(cached('audio-volume', '0'))))}
+
+
+def select_audio(choice):
+    available = audio_state()
+    if choice not in [item['id'] for item in available['outputs']]:
+        raise ValueError('Conecte a caixa Bluetooth antes de selecionar a saída.')
+    if choice == available['output']:
+        return dict(available, message='Essa saída já está selecionada.')
+    radio = snapshot()
+    # A terminal instance must never be killed or silently replaced by a daemon.
+    if radio:
+        managed = False
+        for proc in Path('/proc').iterdir():
+            try:
+                args = (proc / 'cmdline').read_bytes().split(b'\0')
+                if proc.stat().st_uid == os.getuid() and args[0] == b'/usr/bin/cliamp' and b'--daemon' in args:
+                    managed = True
+                    break
+            except OSError:
+                pass
+        if not managed:
+            raise RuntimeError('Feche o Cliamp no terminal antes de trocar a saída.')
+    spotify = None
+    if spotify_running():
+        spotify = json.loads(run([CTL, 'now', '--json'], 3))
+        run(['/usr/local/bin/spotclient', 'stop'])
+        for _ in range(40):
+            if not spotify_running():
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Spotify ainda está encerrando. Tente novamente.')
+    if radio:
+        stop_headless()
+        for _ in range(40):
+            if not snapshot():
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Feche o Cliamp no terminal antes de trocar a saída.')
+    run([AUDIO, 'select', choice], 25)
+    updated = audio_state(False)
+    if updated['output'] != choice:
+        raise RuntimeError('Não foi possível selecionar essa saída de áudio.')
+    if radio:
+        ensure_radio()
+        track = radio.get('track') or radio.get('logical_track')
+        if track and radio.get('state') in ('playing', 'paused'):
+            operation('track.play', {'track': track})
+            if radio.get('state') == 'paused':
+                operation('pause')
+    if spotify is not None:
+        run(['/usr/local/bin/spotclient', 'panel-start'])
+        for _ in range(60):
+            try:
+                run([CTL, 'now', '--json'], 2)
+                break
+            except (RuntimeError, subprocess.TimeoutExpired):
+                time.sleep(.2)
+        uri = (spotify.get('item') or {}).get('uri', '')
+        if re.fullmatch(r'spotify:track:[A-Za-z0-9]{22}', uri) and spotify.get('status') in ('playing', 'paused'):
+            run([CTL, 'play', uri])
+            position = (spotify.get('position') or {}).get('position_ms', 0)
+            if isinstance(position, (int, float)) and position > 0:
+                time.sleep(.5)
+                run([CTL, 'seek', str(int(position))])
+            if spotify.get('status') == 'paused':
+                run([CTL, 'pause'])
+    return dict(updated, message='Saída de áudio atualizada.')
+
+
 def main(action, payload):
     source = payload.get('source', 'radio')
     if source not in ('radio', 'spotify'):
         raise ValueError('Fonte inválida')
+    if action == 'audio-status':
+        return audio_state()
+    if action == 'volume':
+        value = payload.get('value')
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
+            raise ValueError('Volume deve estar entre 0 e 100.')
+        run([AUDIO, 'volume', str(value)], 20)
+        return dict(audio_state(False), message='Volume atualizado.')
+    if action == 'output':
+        return select_audio(str(payload.get('output', '')))
     if action == 'status':
         return media_state(source)
     if action == 'favorites':
@@ -280,7 +380,7 @@ if __name__ == '__main__':
         action = sys.argv[1] if len(sys.argv) > 1 else 'status'
         payload = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
         with (CACHE / 'command.lock').open('w') as lock:
-            if action != 'status':
+            if action not in ('status', 'audio-status'):
                 fcntl.flock(lock, fcntl.LOCK_EX)
             result = main(action, payload)
         print(json.dumps(dict(ok=True, **result), ensure_ascii=False))

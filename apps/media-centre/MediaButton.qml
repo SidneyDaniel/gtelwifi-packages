@@ -8,10 +8,10 @@ Rectangle {
     signal clicked()
     implicitWidth: 140
     implicitHeight: 54
-    radius: 16
+    radius: Math.min(22, height / 2)
     opacity: enabled ? 1 : 0.4
-    color: hit.pressed ? "#625568" : primary ? "#d4edaa" : selected ? "#53445d" : "#302a38"
-    border.color: selected ? "#c3a9d5" : "#514557"
+    color: hit.pressed ? "#685376" : primary ? "#dcc5f5" : selected ? "#594569" : "#393040"
+    border.color: selected ? "#dcc5f5" : "#54445f"
     Text {
         anchors.centerIn: parent
         text: button.label

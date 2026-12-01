@@ -7,13 +7,14 @@ Aplicativo independente em Quickshell/QtQuick, tela cheia 1280×800, interface p
 - Cliamp: ligar daemon sem terminal, pausar/retomar, próxima/anterior entre favoritas, busca de rádios e reprodução por toque.
 - Importa os favoritos existentes de `~/.config/cliamp/radio_favorites.toml`. Novas estrelas da central são salvas em `~/.config/gtelwifi-media/favorites.json`; elas não são sincronizadas para a TUI do Cliamp. A API do Cliamp 2.3.0 limpa os índices de busca após `provider.search`, impedindo usar `provider.favorite` com os resultados novos. Remover uma favorita importada usa o ID estável da API e também a remove no Cliamp.
 - Spotify Connect: ligar/desligar o cliente existente, pausar/retomar e anterior/próxima. Aceita link ou URI de faixa, álbum ou playlist via `soloist ctl play`. Conta/login continuam geridos pelo cliente instalado e pelo Spotify do celular; não há navegador de biblioteca nem busca de músicas Spotify nesta versão.
-- Capa e metadados do Spotify; capa reduzida no fundo para custo baixo no renderizador por software. Não usa visualizador contínuo nem blur por shader.
+- Visual ESCUTA inspirado no Caelestia: capa em destaque, navegação em cápsulas e fundo com a arte do álbum. Capa Spotify de 640 px quando disponível, com fallback à URL original; removida a redução a 96 px. Sem blur por shader.
+- Animação ASCII decorativa a aproximadamente 6 FPS, somente enquanto a fonte está reproduzindo e a janela está visível. Não mede amplitude nem frequências do áudio.
 - Teclado embutido para busca por toque. Campos de rádio e Spotify independentes.
-- Botão Alto-falante seleciona a saída interna pelo helper existente. Reiniciar o Spotify após mudar a saída; o aviso na tela explica isso.
+- Menu Som: volume por barra de toque e botões −/+, percentual real do mixer e seleção entre alto-falante e saídas A2DP conectadas. Reutiliza o helper de áudio existente. Ao trocar saída, a central reabre os clientes e tenta restaurar a rádio ou faixa Spotify e posição; a fila/contexto Spotify pode ser substituída pela faixa atual. Cliamp aberto em terminal deve ser fechado antes da troca.
 
 ## Arquivos e instalação
 
-`media.qml`, `MediaButton.qml`, `VirtualKeyboard.qml` em `~/.config/gtelwifi-media/`.
+`media.qml`, `MediaButton.qml`, `CoverImage.qml`, `VirtualKeyboard.qml` em `~/.config/gtelwifi-media/`.
 `gtelwifi-media` e `gtelwifi-central-midia` executáveis em `~/.local/bin/`.
 `gtelwifi-central-midia.desktop` em `~/.local/share/applications/`.
 
@@ -42,3 +43,9 @@ Para remover: feche a central e remova apenas os arquivos acima. Preserve `favor
 - Referência de serviço de players Caelestia: https://github.com/caelestia-dots/shell/blob/main/services/Players.qml
 
 A implementação usa a API Cliamp V2 e o controle Soloist existente; não depende de MPRIS ou de instalar Caelestia.
+
+## Atualização visual e áudio — 01/12/2026
+
+Interface conferida por captura real em 1280×800, sem erros de QML no recarregamento final. Controle de volume exercitado pela interface (67 → 73%, quantização do mixer) e restaurado a 67%. Seleção da saída já ativa validada sem interromper reprodução. Testes isolados validaram rejeição de saída indisponível antes de tocar nos players, restauração de faixa/posição Spotify após troca simulada e validação dos limites de volume. Não havia caixa Bluetooth conectada nesta etapa: a troca física A2DP e a retomada audível precisam ser conferidas com ela ligada.
+
+Referências visuais: [Caelestia Media](https://github.com/caelestia-dots/shell/blob/main/modules/dashboard/Media.qml) e [controles Quickshell no r/unixporn](https://www.reddit.com/r/unixporn/comments/1rlxgby/hyprland_a_beautiful_music_player_and_an_updated/). Implementação própria adaptada ao renderizador por software do tablet.
