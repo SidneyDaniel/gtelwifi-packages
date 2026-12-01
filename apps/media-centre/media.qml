@@ -303,7 +303,7 @@ FloatingWindow {
         Rectangle {
             id: browse
             anchors { top: header.bottom; right: parent.right; bottom: footer.top; topMargin: 8; rightMargin: 30; bottomMargin: 14 }
-            width: 450; radius: 32; color: "#dd292330"; border.color: "#4b3e55"
+            width: telemetry.width; radius: 32; color: "#dd292330"; border.color: "#4b3e55"
             Item {
                 anchors { fill: parent; margins: 24 }
                 Text { id: browseTitle; text: window.source === "radio" ? "Encontre sua frequência." : "A seguir no Spotify"; color: "#faf1ff"; font.pixelSize: 23; font.weight: Font.DemiBold }
