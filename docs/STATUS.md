@@ -25,3 +25,9 @@ Registrar commit das receitas, versões, hashes dos pacotes, resultado do CI e t
 ## CI em 30/11
 
 Receitas, validação de checksums, cinco testes de manipulação dos pacotes e ShellCheck passaram no GitHub. Build remoto Cliamp concluído (run 46428953153). Pacote 2.3.0-r1 promovido pelo run 46432334884; APK e índice assinados publicados no Pages. No tablet, apk verify aceitou o pacote, apk update aceitou o índice, apk policy mostrou a URL permanente e a simulação seletiva terminou sem mudanças, pois a versão instalada já é a mesma. Os arquivos de interface e helpers pessoais ainda não são empacotados pelo CI; manter como próxima tarefa separada.
+
+## Kernel experimental 3.10.17-r10 — 19/12/2026
+
+A receita para o SM-T560 habilita namespaces e adapta `memfd_create` e os quatro selos de arquivo tradicionais para ARMv7. O código de memória compartilhada deriva do [Linux v3.18](https://github.com/torvalds/linux/tree/v3.18) e do [Linux v4.4.302](https://github.com/gregkh/linux/blob/v4.4.302/mm/shmem.c). As adaptações de UID/GID preservam exFAT e a contabilidade de rede. O sdcardfs legado do Android foi desativado. MMC, VFAT e exFAT continuam habilitados.
+
+A imagem local passou nas verificações de estrutura, símbolos, ramdisk e tabela SPRD. O tablet permanece na r9. O boot da r10, o isolamento do WebKit e a abertura do Badwolf ainda precisam de teste físico. Revisar a exposição de namespaces de usuário neste kernel antigo e os avisos de build antes do uso. A geração do APK é independente da gravação da partição KERNEL.

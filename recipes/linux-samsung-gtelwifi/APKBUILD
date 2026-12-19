@@ -5,7 +5,7 @@
 maintainer=""
 pkgname=linux-samsung-gtelwifi
 pkgver=3.10.17
-pkgrel=9
+pkgrel=10
 pkgdesc="Samsung Galaxy Tab E 9.6 kernel fork"
 arch="armv7"
 _carch="arm"
@@ -32,6 +32,9 @@ source="
 	fix-dtb_qcom-msm-id.patch
 	sprdfb-check-for-buffering.patch
 	gtelwifi-enable-bt-in-charger-mode.patch
+	0001-arm-memfd-seals.patch
+	0002-exfat-userns.patch
+	0003-vendor-userns.patch
 "
 builddir="$srcdir/$_repository-$_commit"
 _outdir="out"
@@ -57,7 +60,7 @@ package() {
 
 sha512sums="
 1d951c9e33d79250513665a617867816d81df866e869ba20664c9f4b2f05845e6ff7c667ba0ef11f9287109e6716d1b45164848a750e36202c4f95665759a2aa  linux-samsung-gtelwifi-e81e8d5094db8f10ff44cc95f55939c90df35e51.tar.gz
-c3adaef06ffd37761c6f3dbb5f66052c85dc6ced4f0ca752b2852bd4640b21ee7f2ad3cfbdd87f7fc64bf4026251d1575487518da3d7d103091798d1d363bbf6  config-samsung-gtelwifi.armv7
+5f1821a04aefea0a29f11ce4d1ffdd85609db8a8c2f2b77015d46f7f185eecf48bcfafb82131b0c3c342a5a7d6057873d5d905d0ef39ee6fc291704e0129ba4b  config-samsung-gtelwifi.armv7
 77eba606a71eafb36c32e9c5fe5e77f5e4746caac292440d9fb720763d766074a964db1c12bc76fe583c5d1a5c864219c59941f5e53adad182dbc70bf2bc14a7  gcc7-give-up-on-ilog2-const-optimizations.patch
 197d40a214ada87fcb2dfc0ae4911704b9a93354b75179cd6b4aadbb627a37ec262cf516921c84a8b1806809b70a7b440cdc8310a4a55fca5d2c0baa988e3967  gcc8-fix-put-user.patch
 2b48f1bf0e3f70703d2cdafc47d5e615cc7c56c70bec56b2e3297d3fa4a7a1321d649a8679614553dde8fe52ff1051dae38d5990e3744c9ca986d92187dcdbeb  gcc10-extern_YYLOC_global_declaration.patch
@@ -68,4 +71,7 @@ ad0182a483791fc88e058838bc331b2f04a75ba291e763767babdb815efadfc3b4fda97e69e2e3f0
 e8137de3cc4d49d5447cad6c299f0f88c2d2e60e012168bc857f4898ebc1da5c88c679927227c8675211af079d5a56b5b1baef4a3dbc86cb4e921c14d3f93357  fix-dtb_qcom-msm-id.patch
 c985b4a320904c0c66fb976a4f66dd2671f21d7b86ea98c019684efc41b5801f4b9c23012f4aa37bc5ce3efd70a30523c9c78fcd6e5fbbcff172ff19d11a6579  sprdfb-check-for-buffering.patch
 92ae5db441ea561dd32f9591900454c016b13ca695f7397ed2fa0ecf39e219fb98b997f42c595d480966df49cfb7d3258661b3b2bec4a938bf3205815f32f74f  gtelwifi-enable-bt-in-charger-mode.patch
+88d8306ea195926acdfab4ede482c9ae466933bc6af1ea5ba4fb39a400799d04f9988e539ef139574b25a64b129a0bc0e1fee5aca4889a0249b116b5c299b6e1  0001-arm-memfd-seals.patch
+0a35a2a78c47223eaae64f7d55b3522a27653d6d24c415285eb4c52f7eaf0613375f5e3578942bbe1f29886ce2bdf369984d686dd71a578ad49fc258b0e7ffc6  0002-exfat-userns.patch
+fd18f59dc3771156aa09f1f64226f5e66d9a36d206d86380c0d7e47b045fdbbd03737c7e8b19e84705faecf45dcb65b593f2da5bfb0357890ba374cfeeda4c2f  0003-vendor-userns.patch
 "

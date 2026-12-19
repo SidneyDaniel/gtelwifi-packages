@@ -1,0 +1,635 @@
+--- a/arch/arm/include/asm/unistd.h
++++ b/arch/arm/include/asm/unistd.h
+@@ -15,7 +15,7 @@
+ 
+ #include <uapi/asm/unistd.h>
+ 
+-#define __NR_syscalls  (380)
++#define __NR_syscalls  (388)
+ #define __ARM_NR_cmpxchg		(__ARM_NR_BASE+0x00fff0)
+ 
+ #define __ARCH_WANT_STAT64
+--- a/arch/arm/include/uapi/asm/unistd.h
++++ b/arch/arm/include/uapi/asm/unistd.h
+@@ -406,6 +406,7 @@
+ #define __NR_process_vm_writev		(__NR_SYSCALL_BASE+377)
+ #define __NR_kcmp			(__NR_SYSCALL_BASE+378)
+ #define __NR_finit_module		(__NR_SYSCALL_BASE+379)
++#define __NR_memfd_create		(__NR_SYSCALL_BASE+385)
+ 
+ /*
+  * This may need to be greater than __NR_last_syscall+1 in order to
+--- a/arch/arm/kernel/calls.S
++++ b/arch/arm/kernel/calls.S
+@@ -389,6 +389,12 @@
+ 		CALL(sys_process_vm_writev)
+ 		CALL(sys_kcmp)
+ 		CALL(sys_finit_module)
++/* 380 */	CALL(sys_ni_syscall)
++		CALL(sys_ni_syscall)
++		CALL(sys_ni_syscall)
++		CALL(sys_ni_syscall)
++		CALL(sys_ni_syscall)
++/* 385 */	CALL(sys_memfd_create)
+ #ifndef syscalls_counted
+ .equ syscalls_padding, ((NR_syscalls + 3) & ~3) - NR_syscalls
+ #define syscalls_counted
+--- a/include/linux/syscalls.h
++++ b/include/linux/syscalls.h
+@@ -845,5 +845,6 @@
+ 
+ asmlinkage long sys_kcmp(pid_t pid1, pid_t pid2, int type,
+ 			 unsigned long idx1, unsigned long idx2);
++asmlinkage long sys_memfd_create(const char __user *uname, unsigned int flags);
+ asmlinkage long sys_finit_module(int fd, const char __user *uargs, int flags);
+ #endif
+--- a/kernel/sys_ni.c
++++ b/kernel/sys_ni.c
+@@ -16,6 +16,7 @@
+ 	return -ENOSYS;
+ }
+ 
++cond_syscall(sys_memfd_create);
+ cond_syscall(sys_quotactl);
+ cond_syscall(sys32_quotactl);
+ cond_syscall(sys_acct);
+--- /dev/null
++++ b/include/uapi/linux/memfd.h
+@@ -0,0 +1,8 @@
++#ifndef _UAPI_LINUX_MEMFD_H
++#define _UAPI_LINUX_MEMFD_H
++
++/* flags for memfd_create(2) (unsigned int) */
++#define MFD_CLOEXEC		0x0001U
++#define MFD_ALLOW_SEALING	0x0002U
++
++#endif /* _UAPI_LINUX_MEMFD_H */
+--- a/include/uapi/linux/Kbuild
++++ b/include/uapi/linux/Kbuild
+@@ -237,6 +237,7 @@
+ header-y += mdio.h
+ header-y += media.h
+ header-y += mei.h
++header-y += memfd.h
+ header-y += mempolicy.h
+ header-y += meye.h
+ header-y += mii.h
+--- a/include/uapi/linux/fcntl.h
++++ b/include/uapi/linux/fcntl.h
+@@ -28,6 +28,20 @@
+ #define F_GETPIPE_SZ	(F_LINUX_SPECIFIC_BASE + 8)
+ 
+ /*
++ * Set/Get seals
++ */
++#define F_ADD_SEALS	(F_LINUX_SPECIFIC_BASE + 9)
++#define F_GET_SEALS	(F_LINUX_SPECIFIC_BASE + 10)
++
++/*
++ * Types of seals
++ */
++#define F_SEAL_SEAL	0x0001	/* prevent further seals from being set */
++#define F_SEAL_SHRINK	0x0002	/* prevent file from shrinking */
++#define F_SEAL_GROW	0x0004	/* prevent file from growing */
++#define F_SEAL_WRITE	0x0008	/* prevent writes */
++
++/*
+  * Types of directory notifications that may be requested.
+  */
+ #define DN_ACCESS	0x00000001	/* File accessed */
+--- a/include/linux/shmem_fs.h
++++ b/include/linux/shmem_fs.h
+@@ -10,6 +10,7 @@
+ /* inode in-kernel data */
+ 
+ struct shmem_inode_info {
++	unsigned int		seals;
+ 	spinlock_t		lock;
+ 	unsigned long		flags;
+ 	unsigned long		alloced;	/* data pages alloced to file */
+@@ -62,4 +63,20 @@
+ 					mapping_gfp_mask(mapping));
+ }
+ 
++#ifdef CONFIG_TMPFS
++
++extern int shmem_add_seals(struct file *file, unsigned int seals);
++extern int shmem_get_seals(struct file *file);
++extern long shmem_fcntl(struct file *file, unsigned int cmd, unsigned long arg);
++
++#else
++
++static inline long shmem_fcntl(struct file *f, unsigned int c, unsigned long a)
++{
++	return -EINVAL;
++}
++
+ #endif
++
++
++#endif
+--- a/include/linux/fs.h
++++ b/include/linux/fs.h
+@@ -407,7 +407,7 @@
+ 	struct inode		*host;		/* owner: inode, block_device */
+ 	struct radix_tree_root	page_tree;	/* radix tree of all pages */
+ 	spinlock_t		tree_lock;	/* and lock protecting it */
+-	unsigned int		i_mmap_writable;/* count VM_SHARED mappings */
++	atomic_t		i_mmap_writable;/* count VM_SHARED mappings */
+ 	struct rb_root		i_mmap;		/* tree of private and shared mappings */
+ 	struct list_head	i_mmap_nonlinear;/*list VM_NONLINEAR mappings */
+ 	struct mutex		i_mmap_mutex;	/* protect tree, count, list */
+@@ -489,10 +489,35 @@
+  * Note that i_mmap_writable counts all VM_SHARED vmas: do_mmap_pgoff
+  * marks vma as VM_SHARED if it is shared, and the file was opened for
+  * writing i.e. vma may be mprotected writable even if now readonly.
++ *
++ * If i_mmap_writable is negative, no new writable mappings are allowed. You
++ * can only deny writable mappings, if none exists right now.
+  */
+ static inline int mapping_writably_mapped(struct address_space *mapping)
+ {
+-	return mapping->i_mmap_writable != 0;
++	return atomic_read(&mapping->i_mmap_writable) > 0;
++}
++
++static inline int mapping_map_writable(struct address_space *mapping)
++{
++	return atomic_inc_unless_negative(&mapping->i_mmap_writable) ?
++		0 : -EPERM;
++}
++
++static inline void mapping_unmap_writable(struct address_space *mapping)
++{
++	atomic_dec(&mapping->i_mmap_writable);
++}
++
++static inline int mapping_deny_writable(struct address_space *mapping)
++{
++	return atomic_dec_unless_positive(&mapping->i_mmap_writable) ?
++		0 : -EBUSY;
++}
++
++static inline void mapping_allow_writable(struct address_space *mapping)
++{
++	atomic_inc(&mapping->i_mmap_writable);
+ }
+ 
+ /*
+--- a/mm/mmap.c
++++ b/mm/mmap.c
+@@ -226,7 +226,7 @@
+ 	if (vma->vm_flags & VM_DENYWRITE)
+ 		atomic_inc(&file_inode(file)->i_writecount);
+ 	if (vma->vm_flags & VM_SHARED)
+-		mapping->i_mmap_writable--;
++		mapping_unmap_writable(mapping);
+ 
+ 	flush_dcache_mmap_lock(mapping);
+ 	if (unlikely(vma->vm_flags & VM_NONLINEAR))
+@@ -627,7 +627,7 @@
+ 		if (vma->vm_flags & VM_DENYWRITE)
+ 			atomic_dec(&file_inode(file)->i_writecount);
+ 		if (vma->vm_flags & VM_SHARED)
+-			mapping->i_mmap_writable++;
++			atomic_inc(&mapping->i_mmap_writable);
+ 
+ 		flush_dcache_mmap_lock(mapping);
+ 		if (unlikely(vma->vm_flags & VM_NONLINEAR))
+@@ -1502,6 +1502,7 @@
+ 	struct mm_struct *mm = current->mm;
+ 	struct vm_area_struct *vma, *prev;
+ 	int correct_wcount = 0;
++	struct address_space *reserved = NULL;
+ 	int error;
+ 	struct rb_node **rb_link, *rb_parent;
+ 	unsigned long charged = 0;
+@@ -1580,6 +1581,16 @@
+ 			if (error)
+ 				goto free_vma;
+ 			correct_wcount = 1;
++		}
++		/* Exclude F_SEAL_WRITE until vma_link accounts the mapping. */
++		if (vm_flags & VM_SHARED) {
++			error = mapping_map_writable(file->f_mapping);
++			if (error) {
++				if (correct_wcount)
++					atomic_inc(&inode->i_writecount);
++				goto free_vma;
++			}
++			reserved = file->f_mapping;
+ 		}
+ 		vma->vm_file = get_file(file);
+ 		error = file->f_op->mmap(file, vma);
+@@ -1622,6 +1633,8 @@
+ 	}
+ 
+ 	vma_link(mm, vma, prev, rb_link, rb_parent);
++	if (reserved)
++		mapping_unmap_writable(reserved);
+ 	file = vma->vm_file;
+ 
+ 	/* Once vma denies write, undo our temporary denial count */
+@@ -1645,6 +1658,8 @@
+ 	return addr;
+ 
+ unmap_and_free_vma:
++	if (reserved)
++		mapping_unmap_writable(reserved);
+ 	if (correct_wcount)
+ 		atomic_inc(&inode->i_writecount);
+ 	vma->vm_file = NULL;
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -446,7 +446,7 @@
+ 				atomic_dec(&inode->i_writecount);
+ 			mutex_lock(&mapping->i_mmap_mutex);
+ 			if (tmp->vm_flags & VM_SHARED)
+-				mapping->i_mmap_writable++;
++				atomic_inc(&mapping->i_mmap_writable);
+ 			flush_dcache_mmap_lock(mapping);
+ 			/* insert tmp into the share list, just after mpnt */
+ 			if (unlikely(tmp->vm_flags & VM_NONLINEAR))
+--- a/fs/fcntl.c
++++ b/fs/fcntl.c
+@@ -8,6 +8,7 @@
+ #include <linux/init.h>
+ #include <linux/mm.h>
+ #include <linux/fs.h>
++#include <linux/shmem_fs.h>
+ #include <linux/file.h>
+ #include <linux/fdtable.h>
+ #include <linux/capability.h>
+@@ -322,6 +323,10 @@
+ 		break;
+ 	case F_NOTIFY:
+ 		err = fcntl_dirnotify(fd, filp, arg);
++		break;
++	case F_ADD_SEALS:
++	case F_GET_SEALS:
++		err = shmem_fcntl(filp, cmd, arg);
+ 		break;
+ 	case F_SETPIPE_SZ:
+ 	case F_GETPIPE_SZ:
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -28,6 +28,8 @@
+ #include <linux/ramfs.h>
+ #include <linux/pagemap.h>
+ #include <linux/file.h>
++#include <linux/syscalls.h>
++#include <uapi/linux/memfd.h>
+ #include <linux/mm.h>
+ #include <linux/export.h>
+ #include <linux/swap.h>
+@@ -612,6 +614,11 @@
+ 	if (S_ISREG(inode->i_mode) && (attr->ia_valid & ATTR_SIZE)) {
+ 		loff_t oldsize = inode->i_size;
+ 		loff_t newsize = attr->ia_size;
++		struct shmem_inode_info *info = SHMEM_I(inode);
++
++		if ((newsize < oldsize && (info->seals & F_SEAL_SHRINK)) ||
++		    (newsize > oldsize && (info->seals & F_SEAL_GROW)))
++			return -EPERM;
+ 
+ 		if (newsize != oldsize) {
+ 			i_size_write(inode, newsize);
+@@ -1457,6 +1464,7 @@
+ 		info = SHMEM_I(inode);
+ 		memset(info, 0, (char *)inode - (char *)info);
+ 		spin_lock_init(&info->lock);
++		info->seals = F_SEAL_SEAL;
+ 		info->flags = flags & VM_NORESERVE;
+ 		INIT_LIST_HEAD(&info->swaplist);
+ 		simple_xattrs_init(&info->xattrs);
+@@ -1511,6 +1519,12 @@
+ {
+ 	struct inode *inode = mapping->host;
+ 	pgoff_t index = pos >> PAGE_CACHE_SHIFT;
++	struct shmem_inode_info *info = SHMEM_I(inode);
++
++	if (info->seals & F_SEAL_WRITE)
++		return -EPERM;
++	if ((info->seals & F_SEAL_GROW) && pos + len > inode->i_size)
++		return -EPERM;
+ 	return shmem_getpage(inode, index, pagep, SGP_WRITE, NULL);
+ }
+ 
+@@ -1881,6 +1895,301 @@
+ 	return offset;
+ }
+ 
++/*
++ * We need a tag: a new tag would expand every radix_tree_node by 8 bytes,
++ * so reuse a tag which we firmly believe is never set or cleared on shmem.
++ */
++#define SHMEM_TAG_PINNED        PAGECACHE_TAG_TOWRITE
++#define LAST_SCAN               4       /* about 150ms max */
++
++static void shmem_tag_pins(struct address_space *mapping)
++{
++	struct radix_tree_iter iter;
++	void **slot;
++	pgoff_t start;
++	struct page *page;
++	unsigned int tagged = 0;
++
++	lru_add_drain();
++	start = 0;
++
++	spin_lock_irq(&mapping->tree_lock);
++restart:
++	radix_tree_for_each_slot(slot, &mapping->page_tree, &iter, start) {
++		page = radix_tree_deref_slot_protected(slot, &mapping->tree_lock);
++		if (!page || radix_tree_exception(page)) {
++			if (radix_tree_deref_retry(page))
++				goto restart;
++		} else if (page_count(page) - page_mapcount(page) > 1) {
++			radix_tree_tag_set(&mapping->page_tree, iter.index,
++					   SHMEM_TAG_PINNED);
++		}
++
++		if (++tagged % 1024)
++			continue;
++
++		spin_unlock_irq(&mapping->tree_lock);
++		cond_resched();
++		start = iter.index + 1;
++		spin_lock_irq(&mapping->tree_lock);
++		goto restart;
++	}
++	spin_unlock_irq(&mapping->tree_lock);
++}
++
++/*
++ * Setting SEAL_WRITE requires us to verify there's no pending writer. However,
++ * via get_user_pages(), drivers might have some pending I/O without any active
++ * user-space mappings (eg., direct-IO, AIO). Therefore, we look at all pages
++ * and see whether it has an elevated ref-count. If so, we tag them and wait for
++ * them to be dropped.
++ * The caller must guarantee that no new user will acquire writable references
++ * to those pages to avoid races.
++ */
++static int shmem_wait_for_pins(struct address_space *mapping)
++{
++	struct radix_tree_iter iter;
++	void **slot;
++	pgoff_t start;
++	struct page *page;
++	int error, scan;
++
++	shmem_tag_pins(mapping);
++
++	error = 0;
++	for (scan = 0; scan <= LAST_SCAN; scan++) {
++		if (!radix_tree_tagged(&mapping->page_tree, SHMEM_TAG_PINNED))
++			break;
++
++		if (!scan)
++			lru_add_drain_all();
++		else if (schedule_timeout_killable((HZ << scan) / 200))
++			scan = LAST_SCAN;
++
++		start = 0;
++		rcu_read_lock();
++restart:
++		radix_tree_for_each_tagged(slot, &mapping->page_tree, &iter,
++					   start, SHMEM_TAG_PINNED) {
++
++			page = radix_tree_deref_slot(slot);
++			if (radix_tree_exception(page)) {
++				if (radix_tree_deref_retry(page))
++					goto restart;
++
++				page = NULL;
++			}
++
++			if (page &&
++			    page_count(page) - page_mapcount(page) != 1) {
++				if (scan < LAST_SCAN)
++					goto continue_resched;
++
++				/*
++				 * On the last scan, we clean up all those tags
++				 * we inserted; but make a note that we still
++				 * found pages pinned.
++				 */
++				error = -EBUSY;
++			}
++
++			spin_lock_irq(&mapping->tree_lock);
++			radix_tree_tag_clear(&mapping->page_tree,
++					     iter.index, SHMEM_TAG_PINNED);
++			spin_unlock_irq(&mapping->tree_lock);
++continue_resched:
++			if (need_resched()) {
++				rcu_read_unlock();
++				cond_resched();
++				rcu_read_lock();
++				start = iter.index + 1;
++				goto restart;
++			}
++		}
++		rcu_read_unlock();
++	}
++
++	return error;
++}
++
++#define F_ALL_SEALS (F_SEAL_SEAL | \
++		     F_SEAL_SHRINK | \
++		     F_SEAL_GROW | \
++		     F_SEAL_WRITE)
++
++int shmem_add_seals(struct file *file, unsigned int seals)
++{
++	struct inode *inode = file_inode(file);
++	struct shmem_inode_info *info = SHMEM_I(inode);
++	int error;
++
++	/*
++	 * SEALING
++	 * Sealing allows multiple parties to share a shmem-file but restrict
++	 * access to a specific subset of file operations. Seals can only be
++	 * added, but never removed. This way, mutually untrusted parties can
++	 * share common memory regions with a well-defined policy. A malicious
++	 * peer can thus never perform unwanted operations on a shared object.
++	 *
++	 * Seals are only supported on special shmem-files and always affect
++	 * the whole underlying inode. Once a seal is set, it may prevent some
++	 * kinds of access to the file. Currently, the following seals are
++	 * defined:
++	 *   SEAL_SEAL: Prevent further seals from being set on this file
++	 *   SEAL_SHRINK: Prevent the file from shrinking
++	 *   SEAL_GROW: Prevent the file from growing
++	 *   SEAL_WRITE: Prevent write access to the file
++	 *
++	 * As we don't require any trust relationship between two parties, we
++	 * must prevent seals from being removed. Therefore, sealing a file
++	 * only adds a given set of seals to the file, it never touches
++	 * existing seals. Furthermore, the "setting seals"-operation can be
++	 * sealed itself, which basically prevents any further seal from being
++	 * added.
++	 *
++	 * Semantics of sealing are only defined on volatile files. Only
++	 * anonymous shmem files support sealing. More importantly, seals are
++	 * never written to disk. Therefore, there's no plan to support it on
++	 * other file types.
++	 */
++
++	if (file->f_op != &shmem_file_operations)
++		return -EINVAL;
++	if (!(file->f_mode & FMODE_WRITE))
++		return -EPERM;
++	if (seals & ~(unsigned int)F_ALL_SEALS)
++		return -EINVAL;
++
++	mutex_lock(&inode->i_mutex);
++
++	if (info->seals & F_SEAL_SEAL) {
++		error = -EPERM;
++		goto unlock;
++	}
++
++	if ((seals & F_SEAL_WRITE) && !(info->seals & F_SEAL_WRITE)) {
++		error = mapping_deny_writable(file->f_mapping);
++		if (error)
++			goto unlock;
++
++		error = shmem_wait_for_pins(file->f_mapping);
++		if (error) {
++			mapping_allow_writable(file->f_mapping);
++			goto unlock;
++		}
++	}
++
++	info->seals |= seals;
++	error = 0;
++
++unlock:
++	mutex_unlock(&inode->i_mutex);
++	return error;
++}
++EXPORT_SYMBOL_GPL(shmem_add_seals);
++
++int shmem_get_seals(struct file *file)
++{
++	if (file->f_op != &shmem_file_operations)
++		return -EINVAL;
++
++	return SHMEM_I(file_inode(file))->seals;
++}
++EXPORT_SYMBOL_GPL(shmem_get_seals);
++
++long shmem_fcntl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	long error;
++
++	switch (cmd) {
++	case F_ADD_SEALS:
++		/* disallow upper 32bit */
++		if (arg > UINT_MAX)
++			return -EINVAL;
++
++		error = shmem_add_seals(file, arg);
++		break;
++	case F_GET_SEALS:
++		error = shmem_get_seals(file);
++		break;
++	default:
++		error = -EINVAL;
++		break;
++	}
++
++	return error;
++}
++
++#define MFD_NAME_PREFIX "memfd:"
++#define MFD_NAME_PREFIX_LEN (sizeof(MFD_NAME_PREFIX) - 1)
++#define MFD_NAME_MAX_LEN (NAME_MAX - MFD_NAME_PREFIX_LEN)
++
++#define MFD_ALL_FLAGS (MFD_CLOEXEC | MFD_ALLOW_SEALING)
++
++SYSCALL_DEFINE2(memfd_create,
++		const char __user *, uname,
++		unsigned int, flags)
++{
++	struct shmem_inode_info *info;
++	struct file *file;
++	int fd, error;
++	char *name;
++	long len;
++
++	if (flags & ~(unsigned int)MFD_ALL_FLAGS)
++		return -EINVAL;
++
++	/* length includes terminating zero */
++	len = strnlen_user(uname, MFD_NAME_MAX_LEN + 1);
++	if (len <= 0)
++		return -EFAULT;
++	if (len > MFD_NAME_MAX_LEN + 1)
++		return -EINVAL;
++
++	name = kmalloc(len + MFD_NAME_PREFIX_LEN, GFP_TEMPORARY);
++	if (!name)
++		return -ENOMEM;
++
++	strcpy(name, MFD_NAME_PREFIX);
++	if (copy_from_user(&name[MFD_NAME_PREFIX_LEN], uname, len)) {
++		error = -EFAULT;
++		goto err_name;
++	}
++
++	/* terminating-zero may have changed after strnlen_user() returned */
++	if (name[len + MFD_NAME_PREFIX_LEN - 1]) {
++		error = -EFAULT;
++		goto err_name;
++	}
++
++	fd = get_unused_fd_flags((flags & MFD_CLOEXEC) ? O_CLOEXEC : 0);
++	if (fd < 0) {
++		error = fd;
++		goto err_name;
++	}
++
++	file = shmem_file_setup(name, 0, VM_NORESERVE);
++	if (IS_ERR(file)) {
++		error = PTR_ERR(file);
++		goto err_fd;
++	}
++	info = SHMEM_I(file_inode(file));
++	file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
++	file->f_flags |= O_RDWR | O_LARGEFILE;
++	if (flags & MFD_ALLOW_SEALING)
++		info->seals &= ~F_SEAL_SEAL;
++
++	fd_install(fd, file);
++	kfree(name);
++	return fd;
++
++err_fd:
++	put_unused_fd(fd);
++err_name:
++	kfree(name);
++	return error;
++}
++
+ static long shmem_fallocate(struct file *file, int mode, loff_t offset,
+ 							 loff_t len)
+ {
+@@ -1891,6 +2200,15 @@
+ 	int error;
+ 
+ 	mutex_lock(&inode->i_mutex);
++
++	if (((mode & FALLOC_FL_PUNCH_HOLE) &&
++	     (SHMEM_I(inode)->seals & F_SEAL_WRITE)) ||
++	    (!(mode & FALLOC_FL_PUNCH_HOLE) &&
++	     (SHMEM_I(inode)->seals & F_SEAL_GROW) &&
++	     offset + len > inode->i_size)) {
++		error = -EPERM;
++		goto out;
++	}
+ 
+ 	if (mode & FALLOC_FL_PUNCH_HOLE) {
+ 		struct address_space *mapping = file->f_mapping;
