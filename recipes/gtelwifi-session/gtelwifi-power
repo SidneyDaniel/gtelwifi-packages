@@ -1,0 +1,187 @@
+#!/usr/bin/python3
+"""SM-T560: X11 display idle policy, independent of Android early suspend."""
+import ctypes as c
+import fcntl
+import os
+from pathlib import Path
+import signal
+import subprocess as sp
+import sys
+import time
+
+cache = Path.home() / ".cache/gtelwifi"
+cache.mkdir(parents=True, exist_ok=True)
+eco = cache / "power-eco"
+auto = cache / "power-suspend"
+keep = cache / "power-keep-screen"
+state = cache / "power-state"
+suspend_after = 300
+panel = Path("/sys/class/backlight/panel/bl_power")
+cpu = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq")
+
+
+def write(path, value):
+    sp.run(["sudo", "-n", "tee", str(path)], input=f"{value}\n".encode(),
+           stdout=sp.DEVNULL, timeout=3, check=True)
+
+
+def number(path):
+    return int(path.read_text())
+
+
+class Info(c.Structure):
+    _fields_ = [("window", c.c_ulong), ("state", c.c_int), ("kind", c.c_int),
+                ("until", c.c_ulong), ("idle", c.c_ulong), ("mask", c.c_ulong)]
+
+
+class Screen:
+    def __init__(self):
+        self.x = c.CDLL("libX11.so.6")
+        self.ss = c.CDLL("libXss.so.1")
+        self.x.XOpenDisplay.restype = c.c_void_p
+        self.d = c.c_void_p(self.x.XOpenDisplay(None))
+        if not self.d:
+            raise RuntimeError("DISPLAY")
+        self.root = self.x.XDefaultRootWindow(self.d)
+        self.info = Info()
+
+    def idle(self):
+        if not self.ss.XScreenSaverQueryInfo(self.d, self.root, c.byref(self.info)):
+            raise RuntimeError("XScreenSaver")
+        return self.info.idle / 1000
+
+    def blank(self, limit=None, tick=None):
+        # Consume the waking tap instead of clicking the app underneath.
+        if number(panel) or self.x.XGrabPointer(self.d, self.root, 0, 0, 1, 1, 0, 0, 0):
+            return
+        try:
+            before = self.idle()
+            if limit is None and before < timeout():
+                return
+            start = time.monotonic()
+            try:
+                write(panel, 4)
+                next_check = start
+                while self.idle() >= before:
+                    if tick and time.monotonic() >= next_check:
+                        if tick() or keep.exists():
+                            break
+                        next_check = time.monotonic() + 5
+                    if limit and time.monotonic() - start >= limit:
+                        break
+                    time.sleep(.4)
+                time.sleep(.2)
+            finally:
+                write(panel, 0)
+        finally:
+            self.x.XUngrabPointer(self.d, 0)
+            self.x.XFlush(self.d)
+
+
+def timeout():
+    return 60 if eco.exists() else 180
+
+
+def safe_to_suspend():
+    supply = Path("/sys/class/power_supply")
+    if any(number(supply / name / "online") for name in ("usb", "ac", "wireless")):
+        return False
+    if (supply / "battery/status").read_text().strip() != "Discharging":
+        return False
+    if any("RUNNING" in f.read_text() for f in Path("/proc/asound").glob("card*/pcm*p/sub*/status")):
+        return False
+    sessions = sp.check_output(["ss", "-Htn", "state", "established", "( sport = :22 )"], timeout=3)
+    return not sessions.strip()
+
+
+def publish():
+    value = f"{int(eco.exists())} {int(not keep.exists())} {int(auto.exists())} {number(cpu)}"
+    if not state.exists() or state.read_text() != value:
+        tmp = state.with_suffix(f".{os.getpid()}.new")
+        tmp.write_text(value)
+        tmp.replace(state)
+
+
+def run():
+    lock = (cache / "power.lock").open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+    screen = Screen()
+    original = None
+    attempted = False
+
+    def tick():
+        nonlocal original, attempted
+        current = number(cpu)
+        if eco.exists():
+            # Hotplug/resume can reset the shared CPU policy.
+            if current > 1000000:
+                if original is None:
+                    original = current
+                try:
+                    floor = cpu.with_name("scaling_min_freq")
+                    if number(floor) == current == 1300000:
+                        write(floor, 768000)  # observed normal floor before early suspend
+                    write(cpu, 1000000)
+                except (OSError, sp.SubprocessError):
+                    pass  # keep display policy alive and publish the measured ceiling
+        elif original is not None:
+            if current == 1000000:
+                write(cpu, original)
+            original = None
+        publish()
+        if screen.idle() < suspend_after:
+            attempted = False
+        elif auto.exists() and not attempted:
+            try:
+                if safe_to_suspend() and auto.exists() and screen.idle() >= suspend_after:
+                    attempted = True
+                    sp.run([str(Path.home() / ".local/bin/gtelwifi-suspend"), "--suspend"],
+                           check=True, timeout=50)
+                    return True
+            except (OSError, sp.SubprocessError):
+                return attempted
+        return False
+
+    try:
+        while True:
+            if not tick() and not keep.exists() and screen.idle() >= timeout():
+                screen.blank(tick=tick)
+            time.sleep(3)
+    finally:
+        if original is not None and number(cpu) == 1000000:
+            write(cpu, original)
+
+
+def stop(*_):
+    raise SystemExit
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+    action = sys.argv[1:] or ["status"]
+    if action == ["run"]:
+        run()
+    elif action == ["eco"]:
+        eco.touch()
+        publish()
+    elif action == ["normal"]:
+        eco.unlink(missing_ok=True)
+        publish()
+    elif action in (["screen-on"], ["screen-off"], ["auto-on"], ["auto-off"]):
+        flag = auto if action[0].startswith("auto") else keep
+        if action[0] in ("auto-on", "screen-off"):
+            flag.touch()
+        else:
+            flag.unlink(missing_ok=True)
+        publish()
+    elif action == ["test"]:
+        Screen().blank(5)
+    elif action == ["status"]:
+        print("eco" if eco.exists() else "normal", "idle_s", int(Screen().idle()),
+              "timeout_s", 0 if keep.exists() else timeout(), "auto", auto.exists(), "bl_power", number(panel), "max_kHz", number(cpu))
+    else:
+        sys.exit("gtelwifi-power [status|eco|normal|screen-on|screen-off|auto-on|auto-off|run|test]")

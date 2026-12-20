@@ -55,3 +55,33 @@ Quickshell usa APIs privadas do Qt: não atualizar sem validar a combinação de
 A URL já está configurada no tablet, e a chave pública já foi instalada. `apk update`, `apk policy cliamp`, `apk verify` do APK publicado e `apk upgrade --simulate cliamp` passaram. Backup dos repositórios: `/etc/apk/repositories.before-gtelwifi-ci-20261130`. Não foi necessário reinstalar Cliamp, pois a versão instalada e a publicada são ambas 2.3.0-r1.
 
 Para promover um Cliamp já compilado sem repetir o build, execute o workflow **Promote verified Cliamp build**, informe o run_id do build manual de main e aprove o ambiente apk-publication. O workflow confere origem, branch, ancestralidade do commit, resultado do job e checksums antes de assinar. Para alterações novas, aumente pkgrel e use **Publish signed APK repository**.
+
+## Mídia e energia em uma sessão existente
+
+A receita `gtelwifi-session` é para um SM-T560 ARMv7 já configurado. O build de teste do GitHub não adiciona pacotes ao índice assinado. **Só use os comandos de instalação depois da publicação assinada.** A atualização do Cliamp, por si só, não atualiza os scripts. Não há gatilho de instalação no perfil, reinício de serviço ou alteração de boot.
+
+```sh
+sudo apk update
+apk policy gtelwifi-session
+sudo apk add --simulate gtelwifi-session
+# Após conferir a transação, na primeira instalação
+sudo apk add gtelwifi-session
+# Nas próximas versões, revisar antes de executar
+sudo apk upgrade --simulate gtelwifi-session
+sudo apk upgrade gtelwifi-session
+```
+
+Como `user`, sem sudo, confira os grupos separadamente.
+
+```sh
+gtelwifi-session plan media
+gtelwifi-session plan power
+```
+
+Cada prévia mostra os arquivos diferentes e o comando de aplicação com um identificador calculado sobre o conteúdo. Compare versões locais com `diff -u ~/.local/bin/gtelwifi-media /usr/share/gtelwifi-session/gtelwifi-media` ou o par correspondente. A aplicação substitui os arquivos listados por inteiro. Se houver personalizações, revise-as antes de aplicar. Um arquivo modificado após a prévia invalida o identificador. Arquivos ausentes, de outro usuário ou redirecionados impedem a aplicação do grupo.
+
+- `media` entrega o controle da Central e o inicializador do Soloist. Preserva favoritas, conta e saída escolhida. Requer a Central, Cliamp, BlueALSA, FFmpeg compatível e o runtime Soloist já configurados. O diagnóstico da próxima partida fica no link privado `~/.cache/gtelwifi-media/spotify-startup`, com horários e nomes de etapas. O controle local pode responder antes da ativação pelo celular.
+- `power` entrega o painel Quickshell, lançador, menu, helpers de energia/suspensão e dois atalhos. Preserva as preferências individuais. Requer a configuração prévia de X11, elogind, permissões e helpers do port. Painel e lançador podem carregar as alterações na próxima sessão. Não instala regras de privilégio.
+- O pacote não inclui o cliente proprietário, o Badwolf experimental, configurações pessoais, imagens de boot ou kernel. A fixação do kernel permanece independente.
+
+O backup fica em `~/.local/state/gtelwifi-session/<grupo>/`. Para restaurar a última troca, execute `gtelwifi-session rollback media` ou `gtelwifi-session rollback power` antes de remover o APK. A restauração recusa alterações posteriores e cria outro backup. Remover o APK sozinho não restaura o perfil.

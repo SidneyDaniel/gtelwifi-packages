@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Energia normal
+Exec=/home/user/.local/bin/gtelwifi-power normal
+Icon=battery
+Terminal=false
+Categories=Utility;

@@ -1,0 +1,34 @@
+maintainer="SM-T560 local build <sm-t560@localhost.localdomain>"
+pkgname=gtelwifi-session
+pkgver=20261220
+pkgrel=0
+pkgdesc="Reviewed media and power updates for an existing SM-T560 session"
+url="https://github.com/SidneyDaniel/gtelwifi-packages"
+arch="armv7"
+license="LicenseRef-Local"
+depends="python3>=3.11"
+options="!check"
+source="gtelwifi-desktop-menu.sh gtelwifi-eco.desktop gtelwifi-media gtelwifi-normal.desktop gtelwifi-power gtelwifi-quickshell gtelwifi-session gtelwifi-soloist gtelwifi-suspend shell.qml"
+builddir="$srcdir"
+
+package() {
+    install -Dm755 gtelwifi-session "$pkgdir/usr/bin/gtelwifi-session"
+    local f
+    for f in $source; do
+        [ "$f" != gtelwifi-session ] || continue
+        install -Dm644 "$f" "$pkgdir/usr/share/gtelwifi-session/$f"
+    done
+}
+
+sha512sums="
+20a60c902b6378014fa442f4b8c9ca0fcc6184faf5c39b734b73c58baf5d38f0129044d3dcc1ebf81fe8ca2b8ac481888e903caa89fb2dfed35665d37a443683  gtelwifi-desktop-menu.sh
+5b39b888643990b97bb84bf3065be114ea4b12c19856a354a565f310613994b5256388c50f33c0b3b0f6c70071079965573d3a387b0ebd1c1e6688f58fa759dc  gtelwifi-eco.desktop
+3224559b63aee4c16cdcb727d9e3b274c02603304145587e9a7ad75d7c2dc0083737e9ef8b3ba145f1034226ffe342fc755a4ef0b591b810827d8f54ed18b153  gtelwifi-media
+ab3e433a5622e5377dfff96b3d648d9181d3adb1bc54f2815d04b575efc9d2d6fe432695860be79fa804241b9d434f4282db2a2332c83a22ade85b26490a0f5d  gtelwifi-normal.desktop
+2a95796ae91c4cafd49375d346e758bef9b18965cb6bbebc730f2e4abee7c23e1ea2a84cf6b713f7aacfe540e50aee6ff9f5c04d8b795053b49057a9da6d46e1  gtelwifi-power
+c353a86bc0a74eb69a02cbb12d3864fcfe6fd7e14b72a4451e01fefbc7da7666fe7192865987dc4be04c355280c69cce9a850f15fb4b5cde6a37be1a69bf015f  gtelwifi-quickshell
+235866448023345381d1cf8a043701d41deba057d4c35cd85a6d7de429f50f9f5dbec6593ba693368fb8110d453b7b955b901022125e17d506ca4d362f1d3d81  gtelwifi-session
+975750aecced4711c778f4765f8a46ee5ec688eb4f59fbb2402851d2e175faec0c719d9e6deac3b514cbf816d7d2abf2141236789819274fa59c9d994e0755ae  gtelwifi-soloist
+0b677c51118597ffea2a1e94d0163e8d1b9bac76a9fc6f896b2a003ed8a30162fa6e193392603dbba3cb03b31b82932b7980b4076a8829a7e0787aeae7b982f6  gtelwifi-suspend
+8a5a097b252855756a33fe162991e54004fd8380456b204b6ed6698ee9087a8aaa2f90656cbb0f2d6910d72ba7f1ba24b065e0e0b7c362fe7560ecc071ad673d  shell.qml
+"

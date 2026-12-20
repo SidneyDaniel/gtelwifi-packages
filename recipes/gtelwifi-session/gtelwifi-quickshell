@@ -1,0 +1,59 @@
+#!/bin/sh
+# Launch Quickshell with a DWM binary whose own bar starts hidden.
+set -eu
+unset TZ
+export QT_QPA_PLATFORM=xcb
+export QT_QUICK_BACKEND=software
+export QT_SCALE_FACTOR=0.5
+
+wallpaper=$(cat /home/user/.cache/gtelwifi/wallpaper 2>/dev/null || true)
+[ -n "$wallpaper" ] || wallpaper=/home/user/.local/share/backgrounds/abstract-spectrum.jpg
+if [ -r "$wallpaper" ]; then
+    /usr/sbin/feh --bg-fill "$wallpaper" || true
+fi
+if [ ! -r /home/user/.cache/gtelwifi/lock-wallpaper.jpg ]; then
+    /home/user/.local/bin/gtelwifi-desktop-menu.sh blur-current || true
+fi
+
+bar_restored=0
+show_fallback_bar() {
+    [ "$bar_restored" -eq 0 ] || return 0
+    dwm_pid=$(pgrep -x dwm | head -n 1 || true)
+    if [ -n "$dwm_pid" ] && kill -0 "$dwm_pid" 2>/dev/null; then
+        if /usr/sbin/xdotool key --clearmodifiers Super+b >/dev/null 2>&1; then
+            bar_restored=1
+        fi
+    fi
+}
+trap show_fallback_bar EXIT
+
+/home/user/.local/bin/gtelwifi-power run &
+/usr/bin/quickshell --path /home/user/.config/quickshell/shell.qml &
+quickshell_pid=$!
+
+panel_window=
+attempt=0
+while [ "$attempt" -lt 60 ]; do
+    panel_window=$(/usr/sbin/xdotool search --name '^gtelwifi-qs-panel$' 2>/dev/null | head -n 1 || true)
+    [ -n "$panel_window" ] && break
+    kill -0 "$quickshell_pid" 2>/dev/null || break
+    attempt=$((attempt + 1))
+    sleep 0.25
+done
+
+if [ -n "$panel_window" ] && kill -0 "$quickshell_pid" 2>/dev/null; then
+    sleep 0.5
+    if pgrep -x dwm >/dev/null 2>&1; then
+        /usr/sbin/xdotool windowactivate "$panel_window" || true
+        /usr/sbin/xdotool key --clearmodifiers Super+Shift+0 || true
+    fi
+    /usr/sbin/xdotool windowmove "$panel_window" 0 0 || true
+else
+    show_fallback_bar
+fi
+
+if wait "$quickshell_pid"; then
+    exit 0
+else
+    exit $?
+fi

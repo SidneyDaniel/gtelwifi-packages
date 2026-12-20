@@ -2,9 +2,9 @@ name: Validate recipes and CI
 on:
   push:
     branches-ignore: [gh-pages]
-    paths: ['.github/**', 'ci/**', 'recipes/**']
+    paths: ['.github/**', 'ci/**', 'recipes/**', 'apps/media-centre/gtelwifi-media', 'tests/**']
   pull_request:
-    paths: ['.github/**', 'ci/**', 'recipes/**']
+    paths: ['.github/**', 'ci/**', 'recipes/**', 'apps/media-centre/gtelwifi-media', 'tests/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,4 +22,7 @@ jobs:
           sudo apt-get install -y python3-yaml shellcheck
           python3 ci/validate.py
           python3 -m unittest discover -s ci -p 'test_*.py' -v
+          python3 tests/session-power.py
+          python3 tests/session-suspend.py
+          python3 tests/spotify-startup.py recipes/gtelwifi-session/gtelwifi-soloist
           shellcheck -x ci/*.sh

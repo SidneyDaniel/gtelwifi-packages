@@ -1,0 +1,129 @@
+#!/bin/sh
+set -eu
+umask 077
+base="$HOME/.local/share/gtelwifi-spotify"
+data="$HOME/.local/share/soloist"
+keyfile="$HOME/.config/gtelwifi-spotify/api-key"
+glibc="$base/glibc/ld-linux-armhf.so.3"
+libs="$base/libs"
+pulse="$base/pulse/usr/bin/pulseaudio"
+modules="$base/pulse/usr/lib/pulseaudio/modules"
+soloist="$base/soloist"
+mkdir -p "$HOME/.config/gtelwifi-spotify" "$data"
+chmod 700 "$HOME/.config/gtelwifi-spotify"
+exec 9>"$data/gtelwifi-start.lock"
+if ! flock -n 9; then printf '%s\n' 'Spotify já está aberto.'; exit 0; fi
+if pgrep -f '[s]oloist-teste/soloist' >/dev/null 2>&1; then
+    printf '%s\n' 'Encerre primeiro o teste anterior do Spotify com Ctrl+C.' >&2
+    exit 1
+fi
+for required in "$glibc" "$libs/libpulse.so.0" "$libs/libpipewire-0.3.so.0" "$pulse" "$modules/module-alsa-sink.so" "$soloist"; do
+    if [ ! -f "$required" ]; then printf 'Arquivo necessário ausente: %s\n' "$required" >&2; exit 1; fi
+done
+if [ ! -s "$keyfile" ]; then
+    printf 'Cole sua chave Spotify Soloist (não aparecerá na tela): ' >&2
+    stty -echo
+    trap 'stty echo' EXIT
+    trap 'exit 130' HUP INT TERM
+    IFS= read -r api_key
+    stty echo
+    trap - EXIT HUP INT TERM
+    printf '\n' >&2
+    if [ -z "$api_key" ]; then printf '%s\n' 'Chave vazia.' >&2; exit 1; fi
+    printf '%s\n' "$api_key" > "$keyfile"
+    chmod 600 "$keyfile"
+    printf '%s\n' 'Chave salva em arquivo privado para as próximas vezes.'
+else
+    chmod 600 "$keyfile"
+    IFS= read -r api_key < "$keyfile"
+fi
+runtime=$(mktemp -d "${TMPDIR:-/tmp}/gtelwifi-spotify.XXXXXXXX")
+# Keep only fixed stage names and timestamps for the current launch.
+# The client and bridge output must never enter this file.
+trace="$runtime/startup"
+stage() {
+    printf '%s %s\n' "$(date +%s)" "$1" >> "$trace" 2>/dev/null || :
+}
+stage start
+if mkdir -p "$HOME/.cache/gtelwifi-media"; then
+    ln -s "$trace" "$runtime/latest" && mv -f "$runtime/latest" "$HOME/.cache/gtelwifi-media/spotify-startup" || :
+fi
+task_pid=
+bridge_pid=
+cleanup() {
+    stage exit
+    : > "$runtime/finished" || :
+    if [ -n "$bridge_pid" ]; then kill "$bridge_pid" 2>/dev/null || :; wait "$bridge_pid" 2>/dev/null || :; fi
+    if [ -n "$task_pid" ]; then kill "$task_pid" 2>/dev/null || :; wait "$task_pid" 2>/dev/null || :; fi
+}
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
+ulimit -c 0
+printf 'enable-shm = no\n' > "$runtime/client.conf"
+alsa="$HOME/cliamp-alsa-selected.conf"
+[ -f "$alsa" ] || alsa="$HOME/cliamp-alsa.conf"
+route=$(cat "$HOME/.cache/gtelwifi/audio-route" 2>/dev/null || printf 'tablet')
+case "$route" in
+    bt:*)
+        stage bluetooth
+        mkfifo "$runtime/audio.fifo"
+        sink_module="module-pipe-sink file=$runtime/audio.fifo sink_name=tablet format=s16le rate=44100 channels=2"
+        ;;
+    *) stage internal; sink_module='module-alsa-sink device=default sink_name=tablet tsched=0' ;;
+esac
+ALSA_CONFIG_PATH="$alsa" LD_LIBRARY_PATH="$modules" "$pulse" -n --disable-shm=yes --daemonize=no --use-pid-file=no --exit-idle-time=-1 --log-target=stderr --log-level=warn --dl-search-path="$modules" -L "module-native-protocol-unix socket=$runtime/pulse.sock auth-anonymous=1" -L "$sink_module" > "$runtime/pulse.log" 2>&1 9>&- &
+task_pid=$!
+case "$route" in
+    bt:*)
+        (
+            reported=0
+            player_pid=
+            trap 'if [ -n "$player_pid" ]; then kill "$player_pid" 2>/dev/null || :; fi; exit 0' HUP INT TERM
+            while kill -0 "$task_pid" 2>/dev/null; do
+                ALSA_CONFIG_PATH="$alsa" aplay -q -D default -t raw -f S16_LE -c 2 -r 44100 "$runtime/audio.fifo" > "$runtime/bluetooth-audio.log" 2>&1 9>&- &
+                player_pid=$!
+                wait "$player_pid" || :
+                player_pid=
+                if [ "$reported" = 0 ]; then stage bridge_retry; reported=1; fi
+                sleep 2 &
+                player_pid=$!
+                wait "$player_pid" || :
+                player_pid=
+            done
+        ) 9>&- &
+        bridge_pid=$!
+        ;;
+esac
+ready=0
+for attempt in 1 2 3 4 5; do
+    if PULSE_CLIENTCONFIG="$runtime/client.conf" PULSE_SERVER="unix:$runtime/pulse.sock" timeout 2 pactl info >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+done
+if [ "$ready" -ne 1 ]; then stage pulse_failed; printf 'Áudio indisponível; registro: %s/pulse.log\n' "$runtime" >&2; exit 1; fi
+stage pulse_ready
+# status works before login. Never persist the response, addresses or account.
+sh -c '
+    runtime=$1
+    note() { printf "%s %s\n" "$(date +%s)" "$1" >> "$runtime/startup"; }
+    ready=0 logged=0
+    for delay in 1 2 4 8 15 5 5 5 5 5 5 10 10 10 10 10 10; do
+        sleep "$delay"
+        [ ! -f "$runtime/finished" ] || exit 0
+        flags=$(timeout 3 "$HOME/.local/bin/gtelwifi-soloist-ctl" status 2>/dev/null |
+            sed -n -E "s/^[[:space:]]*logged in: (yes|no)[[:space:]]*$/login-\1/p; s/^[[:space:]]*active device: yes[[:space:]]*$/active/p")
+        [ ! -f "$runtime/finished" ] || exit 0
+        case "$flags" in
+            *login-*) if [ "$ready" = 0 ]; then note control_ready; ready=1; fi ;;
+        esac
+        case "$flags" in
+            *login-yes*) if [ "$logged" = 0 ]; then note logged_in; logged=1; fi ;;
+        esac
+        case "$flags" in
+            *active*) note device_active; exit 0 ;;
+        esac
+        if [ "$delay" = 15 ] && [ "$ready" = 0 ]; then note control_timeout; fi
+    done
+    note observation_end
+' sh "$runtime" </dev/null >/dev/null 2>&1 9>&- &
+printf '%s\n' 'Spotify pronto para conectar. Para encerrar, pressione Ctrl+C.'
+PULSE_CLIENTCONFIG="$runtime/client.conf" PULSE_SERVER="unix:$runtime/pulse.sock" "$glibc" --library-path "$libs:$libs/pulseaudio" "$soloist" --device-name 'Tablet Spotify' --api-key "$api_key" --cache-size 100 --ws 127.0.0.1:0 9>&-

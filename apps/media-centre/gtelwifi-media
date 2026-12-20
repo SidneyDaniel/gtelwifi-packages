@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -23,8 +24,13 @@ SOCK = HOME / '.config/cliamp/cliamp.sock'
 
 
 def run(args, timeout=6):
-    r = subprocess.run(list(map(str, args)), capture_output=True, text=True, timeout=timeout)
+    try:
+        r = subprocess.run(list(map(str, args)), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('Tempo de resposta esgotado. Tente novamente.') from None
     if r.returncode:
+        if args[0] in (CTL, '/usr/local/bin/spotclient'):
+            raise RuntimeError('Spotify ainda não respondeu. Confira a conexão no aplicativo.')
         raise RuntimeError((r.stderr or r.stdout or 'Comando indisponível').strip()[-240:])
     return r.stdout.strip()
 
@@ -37,7 +43,7 @@ def request(method, **fields):
         with s.makefile('rb') as f:
             reply = json.loads(f.readline(1024 * 1024))
     if not reply.get('ok'):
-        raise RuntimeError(str(reply.get('error', 'Cliamp indisponível')))
+        raise RuntimeError('Cliamp não aceitou o pedido. Verifique a estação e a saída em Som.')
     return reply
 
 
@@ -59,7 +65,7 @@ def operation(name, params=None):
         result = request('job.get', job_id=job['id'])
         job = result.get('job', {})
     if job.get('state') != 'succeeded':
-        raise RuntimeError(str(job.get('error') or 'A operação não pôde ser concluída'))
+        raise RuntimeError('Cliamp não concluiu o pedido. Confira a rede e tente outra estação.')
     return job.get('result', {})
 
 
@@ -78,22 +84,40 @@ def pause_other(source):
             operation('pause')
 
 
+def check_route():
+    # Read the selected endpoint, never change it or open its PCM.
+    try:
+        route = (AUDIO_CACHE / 'audio-route').read_text().strip()
+        if not route.startswith('bt:') or not MAC.fullmatch(route[3:]):
+            return
+        endpoint = 'dev_' + route[3:].replace(':', '_') + '/a2dpsrc/sink'
+        objects = run(['busctl', 'call', 'org.bluealsa', '/org/bluealsa',
+                       'org.freedesktop.DBus.ObjectManager', 'GetManagedObjects'], 3)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        return  # An unavailable diagnostic is not proof of a disconnected device.
+    if endpoint.lower() not in objects.lower():
+        raise RuntimeError('Caixa sem áudio Bluetooth disponível. Reconecte ou escolha o tablet em Som.')
+
+
 def ensure_radio():
     if snapshot():
         return
+    check_route()
     env = os.environ.copy()
     selected = HOME / 'cliamp-alsa-selected.conf'
     env['ALSA_CONFIG_PATH'] = str(selected if selected.is_file() else HOME / 'cliamp-alsa.conf')
-    with (CACHE / 'cliamp.log').open('ab') as log:
-        subprocess.Popen([CLI, '--daemon', '--provider', 'radio', '--sample-rate', '44100',
-                          '--buffer-ms', '100', '--low-power', '--no-auto-play'],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         env=env, start_new_session=True)
+    child = subprocess.Popen([CLI, '--daemon', '--provider', 'radio', '--sample-rate', '44100',
+                              '--buffer-ms', '100', '--low-power', '--no-auto-play'],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, env=env, start_new_session=True)
     for _ in range(80):
         if snapshot():
             return
+        if child.poll() is not None:
+            check_route()
+            raise RuntimeError('Cliamp encerrou ao iniciar. Confira a saída em Som e tente novamente.')
         time.sleep(.1)
-    raise RuntimeError('Rádio indisponível. Se a caixa estiver desconectada, toque em “Usar alto-falante”.')
+    raise RuntimeError('Cliamp ainda não respondeu. Aguarde e tente novamente.')
 
 
 def local_favorites():
@@ -143,23 +167,38 @@ def media_state(source):
                           artist=', '.join((c.get('entity', {}).get('decorations', {}).get('identity', {}).get('name', '') for c in deco.get('creators', []))),
                           cover=cover if re.fullmatch(r'https://i\.scdn\.co/image/[A-Za-z0-9]+', cover) else '')
         except (RuntimeError, subprocess.TimeoutExpired, ValueError):
-            result['title'] = 'Selecione “Tablet Spotify” no celular'
+            result['title'] = 'Spotify iniciando…'
+            result['artist'] = 'O controle local ainda não respondeu.'
     return result
 
 
+def radio_owner():
+    # The kernel identifies the server of this profile's socket.
+    try:
+        with socket.socket(socket.AF_UNIX) as peer:
+            peer.settimeout(2)
+            peer.connect(str(SOCK))
+            pid, uid, _ = struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if pid <= 1 or uid != os.getuid():
+                return None
+            proc = Path('/proc') / str(pid)
+            if not (proc / 'exe').samefile(CLI):
+                return None
+            if b'--daemon' in (proc / 'cmdline').read_bytes().split(b'\0'):
+                return pid
+    except OSError:
+        pass
+    return None
+
+
 def stop_headless():
-    # Close only this user's cliamp daemons. Leave interactive terminals intact.
-    for proc in Path('/proc').iterdir():
-        if not proc.name.isdigit():
-            continue
-        try:
-            if proc.stat().st_uid != os.getuid():
-                continue
-            args = (proc / 'cmdline').read_bytes().split(b'\0')
-            if args and args[0] == b'/usr/bin/cliamp' and b'--daemon' in args:
-                os.kill(int(proc.name), signal.SIGTERM)
-        except (OSError, ValueError):
-            pass
+    pid = radio_owner()
+    if pid is None:
+        if snapshot():
+            raise RuntimeError('Feche o Cliamp no terminal antes de desligar ou trocar a saída.')
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGTERM)
 
 
 CONNECTIONS = HOME / '.local/bin/gtelwifi-connection-menu.sh'
@@ -330,18 +369,8 @@ def select_audio(choice):
         return dict(available, message='Essa saída já está selecionada.')
     radio = snapshot()
     # A terminal instance must never be killed or silently replaced by a daemon.
-    if radio:
-        managed = False
-        for proc in Path('/proc').iterdir():
-            try:
-                args = (proc / 'cmdline').read_bytes().split(b'\0')
-                if proc.stat().st_uid == os.getuid() and args[0] == b'/usr/bin/cliamp' and b'--daemon' in args:
-                    managed = True
-                    break
-            except OSError:
-                pass
-        if not managed:
-            raise RuntimeError('Feche o Cliamp no terminal antes de trocar a saída.')
+    if radio and radio_owner() is None:
+        raise RuntimeError('Feche o Cliamp no terminal antes de trocar a saída.')
     spotify = None
     if spotify_running():
         spotify = json.loads(run([CTL, 'now', '--json'], 3))
@@ -423,6 +452,7 @@ def main(action, payload):
         if source == 'radio':
             ensure_radio()
         else:
+            check_route()
             pause_other(source)
             run(['/usr/local/bin/spotclient', 'panel-start'])
         return {'message': 'Rádio pronta' if source == 'radio' else 'Spotify iniciando. Selecione Tablet Spotify no seu aplicativo.'}
@@ -430,13 +460,9 @@ def main(action, payload):
         if source == 'spotify':
             run(['/usr/local/bin/spotclient', 'stop'])
         else:
-            if snapshot():
-                operation('stop')
             stop_headless()
         return {'message': 'Reprodução desligada'}
     if action == 'speaker':
-        if snapshot():
-            operation('pause')
         stop_headless()
         time.sleep(.3)
         run([HOME / '.local/bin/gtelwifi-audio-control.sh', 'select', 'tablet'], 15)
@@ -464,6 +490,8 @@ def main(action, payload):
         else:
             raise ValueError('Ação indisponível')
         return {'message': 'Comando enviado ao Spotify'}
+    if action in ('station', 'next', 'prev') or (action == 'toggle' and (snapshot() or {}).get('state') != 'playing'):
+        check_route()
     ensure_radio()
     if action == 'search':
         query = str(payload.get('query', '')).strip()[:120]
@@ -521,6 +549,13 @@ def main(action, payload):
         operation('toggle')
     else:
         raise ValueError('Ação inválida')
+    if action in ('station', 'next', 'prev'):
+        for _ in range(10):
+            if (snapshot() or {}).get('state') == 'playing':
+                return {'message': 'Cliamp em reprodução'}
+            time.sleep(.2)
+        check_route()
+        return {'message': 'Sem reprodução confirmada. Aguarde ou tente outra estação.'}
     return {'message': 'Reprodução atualizada'}
 
 

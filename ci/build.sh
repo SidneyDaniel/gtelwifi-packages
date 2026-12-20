@@ -5,7 +5,7 @@ source ci/versions.env
 : "${CI_STATE:=${RUNNER_TEMP:-/tmp}/gtelwifi-ci}"
 name=${1:-cliamp}
 case "$name" in
- cliamp|quickshell|sxmo-dwm-gtelwifi-gaps|linux-samsung-gtelwifi|device-samsung-gtelwifi) ;;
+ cliamp|gtelwifi-session|quickshell|sxmo-dwm-gtelwifi-gaps|linux-samsung-gtelwifi|device-samsung-gtelwifi) ;;
  *) echo 'Unsupported package' >&2; exit 2;;
 esac
 pmb=(python3 "$CI_STATE/pmbootstrap/pmbootstrap.py" -c "$CI_STATE/pmbootstrap.cfg" -y --details-to-stdout -t 1800)

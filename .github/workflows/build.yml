@@ -6,7 +6,7 @@ on:
         description: Package to build (no installation or flashing)
         type: choice
         default: cliamp
-        options: [cliamp, quickshell, sxmo-dwm-gtelwifi-gaps, linux-samsung-gtelwifi, device-samsung-gtelwifi]
+        options: [cliamp, gtelwifi-session, quickshell, sxmo-dwm-gtelwifi-gaps, linux-samsung-gtelwifi, device-samsung-gtelwifi]
   workflow_call:
     inputs:
       package:

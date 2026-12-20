@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Update only existing SM-T560 session files, as their owner, on explicit request."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+
+SOURCE = Path('/usr/share/gtelwifi-session')
+GROUPS = {
+    'media': ['.local/bin/gtelwifi-media', '.local/bin/gtelwifi-soloist'],
+    'power': ['.local/bin/gtelwifi-power', '.local/bin/gtelwifi-suspend',
+              '.local/bin/gtelwifi-quickshell', '.local/bin/gtelwifi-desktop-menu.sh',
+              '.local/share/applications/gtelwifi-eco.desktop',
+              '.local/share/applications/gtelwifi-normal.desktop', '.config/quickshell/shell.qml'],
+}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def replace(path, data, mode):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), mode)
+            os.fsync(f.fileno())
+        except BaseException:
+            tmp.unlink()
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def update(home, source, group, action, confirmation=None):
+    home = home.resolve()
+    directory = home / '.local/state/gtelwifi-session' / group
+    if directory.resolve() != directory:
+        raise ValueError('Diretório de backup redirecionado.')
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with (directory / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        latest = directory / 'latest'
+        restoring = action == 'rollback'
+        if restoring:
+            previous = directory / latest.read_text().strip()
+            if previous.resolve().parent != directory:
+                raise ValueError('Backup inválido.')
+            manifest = json.loads((previous / 'manifest.json').read_text())
+        changes = []
+        for name in GROUPS[group]:
+            if restoring and name not in manifest:
+                continue
+            dst = home / name
+            if dst.resolve() != dst or not dst.is_file() or dst.stat().st_uid != os.getuid():
+                raise ValueError(f'Arquivo ausente, redirecionado ou de outro usuário: {name}')
+            before = dst.read_bytes()
+            mode = stat.S_IMODE(dst.stat().st_mode)
+            if restoring:
+                after = (previous / dst.name).read_bytes()
+                if digest(before) != manifest[name]['installed'] or digest(after) != manifest[name]['original']:
+                    raise ValueError(f'Arquivo alterado desde o backup: {name}')
+            else:
+                after = (source / dst.name).read_bytes()
+            if before != after:
+                changes.append((name, before, after, mode))
+                print(f'{name}  {digest(before)[:12]} -> {digest(after)[:12]}')
+        if not changes:
+            print('Nenhuma mudança.')
+            return
+        plan = {n: dict(original=digest(old), installed=digest(new), mode=m)
+                for n, old, new, m in changes}
+        token = digest(json.dumps(plan, sort_keys=True).encode())[:16]
+        if action == 'plan':
+            print(f'Após revisar, execute gtelwifi-session apply {group} {token}')
+            return token
+        if not restoring and confirmation != token:
+            raise ValueError('Plano ausente ou desatualizado. Execute plan novamente.')
+        backup = Path(tempfile.mkdtemp(dir=directory, prefix='backup-'))
+        for name, before, _, _ in changes:
+            (backup / Path(name).name).write_bytes(before)
+        (backup / 'manifest.json').write_text(json.dumps(plan))
+        print(f'Backup: {backup}')
+        done = []
+        try:
+            for name, before, after, mode in changes:
+                dst = home / name
+                if dst.resolve() != dst or dst.read_bytes() != before:
+                    raise ValueError(f'Arquivo modificado durante a operação: {name}')
+                replace(dst, after, mode)
+                done.append((dst, before, mode))
+            replace(latest, backup.name.encode(), 0o600)
+        except BaseException:
+            for dst, before, mode in reversed(done):
+                replace(dst, before, mode)
+            raise
+        print('Arquivos atualizados. Nenhum processo reiniciado.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('action', choices=['plan', 'apply', 'rollback'])
+    parser.add_argument('group', choices=GROUPS)
+    parser.add_argument('confirmation', nargs='?')
+    args = parser.parse_args()
+    if os.geteuid() == 0 or Path.home() != Path('/home/user'):
+        parser.error('Execute como user no tablet, sem sudo.')
+    os.umask(0o077)
+    try:
+        update(Path.home(), SOURCE, args.group, args.action, args.confirmation)
+    except (OSError, ValueError, KeyError) as exc:
+        parser.error(str(exc))

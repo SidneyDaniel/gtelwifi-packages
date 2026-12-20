@@ -1,0 +1,54 @@
+#!/usr/bin/python3
+"""Bridge elogind to Android early suspend on the SM-T560."""
+import fcntl
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+
+# Kernel KEY_POWER on sci-keypad remains usable when X is not drawing.
+def suspend(check):
+    lock = (Path.home() / ".cache/gtelwifi/suspend.lock").open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    node = next(p.parent.parent.name for p in Path("/sys/class/input").glob("event*/device/name")
+                if p.read_text().strip() == "sci-keypad")
+    cmd = ["sudo", "-n", "timeout", "2" if check else "30", "stdbuf", "-oL",
+           "evtest", "/dev/input/" + node]
+    reader = sp.Popen(cmd, stdout=sp.PIPE, text=True, env=dict(os.environ, LC_ALL="C"))
+    try:
+        supported = False
+        for line in reader.stdout:
+            supported |= "116 (KEY_POWER)" in line
+            if line.startswith("Testing"):
+                break
+        else:
+            sys.exit("keypad unavailable")
+        if not supported:
+            sys.exit("KEY_POWER unavailable")
+        if check:
+            print(node, "KEY_POWER ready")
+            return
+        # Keep elogind's normal inhibitor handling. mem returns asynchronously.
+        try:
+            sp.run(["sudo", "-n", "loginctl", "suspend"], check=True, timeout=12)
+        except sp.TimeoutExpired:
+            # The request may already be queued. Keep the wake path armed.
+            pass
+        try:
+            for line in reader.stdout:
+                if "116 (KEY_POWER), value 1" in line:
+                    break
+        finally:
+            # Reader timeout covers a USB-blocked suspend, not a frozen CPU.
+            sp.run(["sudo", "-n", "tee", "/sys/power/state"], input="on\n",
+                   text=True, stdout=sp.DEVNULL, check=True, timeout=4)
+            sp.run(["timeout", "5", "cat", "/sys/power/wait_for_fb_wake"],
+                   check=True, stdout=sp.DEVNULL)
+    finally:
+        reader.stdout.close()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["--check"], ["--suspend"]):
+        sys.exit("use --check or --suspend")
+    suspend(sys.argv[1] == "--check")

@@ -67,3 +67,7 @@ Botão Bluetooth junto aos indicadores do rodapé abre/fecha um popup no mesmo e
 A lista é atualizada ao abrir e a cada 8 segundos enquanto o popup está visível. Ações validam endereços MAC, recusam aparelhos ausentes da lista e verificam o estado final em vez de presumir sucesso pelo retorno do helper. O pedido de ligar/desligar é explícito e idempotente.
 
 Validação: popup real inspecionado em 1280×800; LG-PK3 pareada exibida como desconectada; desligar e religar exercitados pela interface e confirmados no controlador, terminando ligado. Testes isolados cobrem MAC inválido, aparelho desconhecido, pedido de energia idempotente e erro de conexão. A conexão física com a caixa depende de ela estar ligada e disponível; não foi confirmada nesta etapa.
+
+## Atualização dos helpers
+
+A receita [gtelwifi-session](../../docs/UPDATES.md#mídia-e-energia-em-uma-sessão-existente) inclui este gtelwifi-media e o lançador Soloist. O teste de CI exige que as cópias do controle da Central sejam idênticas. A rádio verifica o destino A2DP e identifica seu daemon pelo socket do perfil. O lançador separa a prontidão do PulseAudio, resposta local, login e ativação do dispositivo.

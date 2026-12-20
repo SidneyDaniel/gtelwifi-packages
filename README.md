@@ -28,3 +28,5 @@ sudo apk upgrade cliamp
 - Workflows e receitas ficam em `.github/workflows`, `ci` e `recipes`.
 
 A compilação valida o pacote; instalação, áudio por toque, retomada da suspensão e boot precisam de validação no aparelho. Pacote de kernel não garante atualização da partição de boot.
+
+A receita opcional [gtelwifi-session](docs/UPDATES.md#mídia-e-energia-em-uma-sessão-existente) reúne as correções de mídia e energia para tablets já configurados. A instalação disponibiliza a prévia e a reversão por grupo. Confira a disponibilidade no índice assinado antes de instalar.
