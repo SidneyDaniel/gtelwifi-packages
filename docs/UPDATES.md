@@ -85,3 +85,24 @@ Cada prévia mostra os arquivos diferentes e o comando de aplicação com um ide
 - O pacote não inclui o cliente proprietário, o Badwolf experimental, configurações pessoais, imagens de boot ou kernel. A fixação do kernel permanece independente.
 
 O backup fica em `~/.local/state/gtelwifi-session/<grupo>/`. Para restaurar a última troca, execute `gtelwifi-session rollback media` ou `gtelwifi-session rollback power` antes de remover o APK. A restauração recusa alterações posteriores e cria outro backup. Remover o APK sozinho não restaura o perfil.
+
+## Verificação automática no GitHub
+
+[ARMv7 update candidates](https://github.com/SidneyDaniel/gtelwifi-packages/actions/workflows/updates.yml) roda diariamente às 09h23 UTC (06h23 em Brasília) na branch principal. O horário é o agendado, sujeito à fila do GitHub. Para verificar antes, abra **Run workflow** em `main` e escolha `all` ou um nome. O tablet pode ficar desligado.
+
+| Seleção | Origem e limites |
+|---|---|
+| `cliamp` | Até 100 releases do projeto bjarneo/cliamp. Ignora rascunhos, prévias e versões sem três números. Mantém a linha 2.x enquanto a Central usa IPC v2. Verifica métodos essenciais e aplica o patch de 12 FPS sem tolerância a contexto divergente. |
+| `quickshell` | Tags do espelho quickshell-mirror/quickshell. Na série 0.x, só aceita atualizações dentro da mesma versão menor. Consulta o índice Alpine edge/community armv7 e compara Qt Base, Declarative e os dois pacotes private-dev com as versões fixadas. Uma divergência exige revisão manual. |
+| `sxmo-dwm-gtelwifi-gaps` | Tags numéricas do fork SXMO no SourceHut. Testa os patches locais em ordem antes da compilação. |
+| `gtelwifi-session` | Compila a receita revisada em pushes para main que alterem a receita ou o controle da Central. Também pode ser executado manualmente. Não faz parte da busca diária `all`. |
+
+A página **Summary** mostra a receita atual, a candidata e a versão mais nova. Verde pode significar que nada precisava ser compilado ou que a mudança de série/ABI requer revisão. Verifique o resumo e o passo de build. Falhas de rede, patch, contrato da Central ou compilação são reportadas no job do pacote. Os demais continuam independentemente.
+
+O job de fonte externa confere o commit da tag após o download e prepara um arquivo de fonte com `git archive`. As alterações de versão, checksums e receita ficam no runner descartável. O artefato `candidate-*` contém APK de teste, receita, patches e metadados de origem. O arquivo `candidate.json` identifica o commit upstream e o hash da fonte. `source-commit.txt` identifica o commit deste repositório. A verificação estática inclui versão, arquitetura e executável ARM32. Ainda são necessários testes reais de compatibilidade. A consulta de tags e hashes não autentica a identidade dos autores.
+
+A tarefa agendada pula uma candidata enquanto houver artefato correspondente (retenção solicitada de 60 dias). Uma execução manual permite repetir o teste. A compilação usa o GitHub Actions, sem uma sessão de IA. O consumo de minutos e armazenamento segue as condições da conta.
+
+### Publicação continua separada
+
+A automação tem acesso de leitura ao repositório, sem chave de publicação. Não altera `main`, `gh-pages`, o índice assinado ou o tablet. Nem o kernel nem o pacote de dispositivo são elegíveis. A promoção direta rejeita execuções de `updates.yml`, inclusive manuais. Para distribuir uma candidata, revise a diferença, obtenha a fonte do commit indicado, confira os hashes, atualize a receita e o manifesto em uma mudança revisada e use o fluxo de publicação protegido. Não instale um artefato de teste com verificação de assinatura desabilitada.
