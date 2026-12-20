@@ -1,0 +1,80 @@
+name: ARMv7 update candidates
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Check upstream and build newer compatible versions only
+        type: choice
+        default: all
+        options: [all, cliamp, quickshell, sxmo-dwm-gtelwifi-gaps, gtelwifi-session]
+  push:
+    branches: [main]
+    paths: ['recipes/gtelwifi-session/**', 'apps/media-centre/gtelwifi-media']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  session:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.package == 'gtelwifi-session')
+    uses: ./.github/workflows/build.yml
+    with:
+      package: gtelwifi-session
+  upstream:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && inputs.package != 'gtelwifi-session'
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON((inputs.package == 'all' || github.event_name == 'schedule') && '["cliamp","quickshell","sxmo-dwm-gtelwifi-gaps"]' || format('["{0}"]', inputs.package)) }}
+    concurrency:
+      group: upstream-${{ matrix.package }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      PACKAGE: ${{ matrix.package }}
+      CI_STATE: /tmp/gtelwifi-ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check release line, Qt ABI and patches
+        id: update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/updates.py "$PACKAGE" --stage
+      - name: Validate candidate and prepare isolated builder
+        if: steps.update.outputs.artifact != ''
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y python3-yaml python3-argcomplete qemu-user-static binfmt-support kpartx
+          python3 ci/validate.py
+          bash ci/prepare.sh
+      - name: Build ARMv7 and check package identity and executable
+        if: steps.update.outputs.artifact != ''
+        run: |
+          timeout --signal=TERM --kill-after=60s 18000 bash ci/build.sh "$PACKAGE"
+          python3 ci/check_candidate.py
+          cp candidate.json out/
+          cp recipes/"$PACKAGE"/APKBUILD recipes/"$PACKAGE"/*.patch out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.update.outputs.artifact != ''
+        with:
+          name: ${{ steps.update.outputs.artifact }}
+          path: |
+            out/*.apk
+            out/*.patch
+            out/APKBUILD
+            out/candidate.json
+            out/source-commit.txt
+            out/toolchain.txt
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 60
+      - name: Shutdown build mounts
+        if: always() && steps.update.outputs.artifact != ''
+        run: |
+          if test -f "$CI_STATE/pmbootstrap.cfg"; then
+            timeout 60 python3 "$CI_STATE/pmbootstrap/pmbootstrap.py" -c "$CI_STATE/pmbootstrap.cfg" -y shutdown || true
+          fi

@@ -1,0 +1,34 @@
+--- a/main.go
++++ b/main.go
+@@ -55,7 +55,7 @@
+ }
+ 
+ const (
+-	defaultUIFPS  = 20
++	defaultUIFPS  = 12
+ 	lowPowerUIFPS = 5
+ )
+ 
+--- a/ui/tick.go
++++ b/ui/tick.go
+@@ -4,6 +4,7 @@
+ 
+ // Tick intervals: fast for visualizer animation, slow for time/seek display.
+ const (
++	TickBalanced = time.Second / 12
+ 	TickAnim = 16 * time.Millisecond // ~60 FPS — smooth bar/wave/scope animation cadence
+ 	TickWave = TickAnim              // ~60 FPS — frame clock of the waveform modes, not their redraw rate
+ 	TickFast = 50 * time.Millisecond // 20 FPS — per-frame-animated spectrum modes
+--- a/ui/model/tick.go
++++ b/ui/model/tick.go
+@@ -192,6 +192,10 @@
+ }
+ 
+ func (m *Model) tickInterval() time.Duration {
++	return max(m.requestedTickInterval(), ui.TickBalanced)
++}
++
++func (m *Model) requestedTickInterval() time.Duration {
+ 	if m.termTitle.introActive {
+ 		return ui.TickFast
+ 	}
